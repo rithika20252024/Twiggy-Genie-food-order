@@ -224,7 +224,7 @@ sequenceDiagram
     U->>G: yes
     G->>C: place_order(confirmation id)
     C->>S: owner, expiry, used flag, fingerprint, safety
-    C-->>G: safe error if any check fails; no order
+    C-->>G: safe error if any check fails, no order
     C->>P: create order and clear cart after all checks pass
     C-->>G: PLACED
 ```
