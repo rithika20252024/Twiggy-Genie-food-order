@@ -102,6 +102,28 @@ test("Genie does not silently add a new craving to an active cart",()=>{
   assert.doesNotMatch(next.reply,new RegExp(first.cart.restaurant.name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")));
   assert.equal(next.cart.items[0].quantity,1);
 });
+test("Genie never uses a stale preview after a cart-switch clarification",()=>{
+  const {user}=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:500});
+  const first=runGenie(user,"veg under 300",[]);
+  const clarification=runGenie(user,"a light meal under ₹250 in 30 minutes",[{message:"veg under 300",...first}]);
+  const answer=runGenie(user,"yes",[
+    {message:"veg under 300",...first},
+    {message:"a light meal under ₹250 in 30 minutes",...clarification}
+  ]);
+  assert.doesNotMatch(answer.reply,/Done — your order/);
+  assert.match(answer.reply,/choose explicitly|bare yes/i);
+  assert.equal(state.orders.has(answer.order?.id),false);
+});
+test("Genie keeps misspelled biryani intent when the delivery limit is relaxed",()=>{
+  const {user}=createEvalUser({diet:"nonveg",allergens:[],city:"Bengaluru",budget:700});
+  const first=runGenie(user,"briyani in 10 min",[]);
+  assert.doesNotMatch(first.reply,/Peanut Chikki|Dabeli/);
+  const relaxed=runGenie(user,"yes 40 min",[
+    {message:"briyani in 10 min",...first}
+  ]);
+  assert.doesNotMatch(relaxed.reply,/Peanut Chikki|Dabeli/);
+  if (relaxed.confirmation_id) assert.ok(relaxed.cart.items.some((item)=>/biryani/i.test(item.name)));
+});
 test("Group ordering shares a safe basket and imports it into a member cart",()=>{
   const owner=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700}).user;
   const member=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700}).user;
