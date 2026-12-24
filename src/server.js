@@ -130,3 +130,4 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
 
 export { server };
 export { route };
+export default server;
