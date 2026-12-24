@@ -160,7 +160,7 @@ erDiagram
       timestamptz expires_at
     }
     TWIGGY_CARTS {
-      text user_id PK_FK
+      text user_id PK
       text restaurant_id
       jsonb items
       timestamptz updated_at
@@ -224,12 +224,9 @@ sequenceDiagram
     U->>G: yes
     G->>C: place_order(confirmation id)
     C->>S: owner, expiry, used flag, fingerprint, safety
-    alt Any check fails
-        C-->>G: safe error; no order
-    else All checks pass
-        C->>P: create order and clear cart
-        C-->>G: PLACED
-    end
+    C-->>G: safe error if any check fails; no order
+    C->>P: create order and clear cart after all checks pass
+    C-->>G: PLACED
 ```
 
 ### Confirmation invariants
