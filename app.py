@@ -412,6 +412,26 @@ def format_cart(cart: dict[str, Any]) -> str:
     return f"Cart preview — {lines}. Total ₹{cart['total']:,}."
 
 
+def option_payload(dish: dict[str, Any], restaurant: dict[str, Any]) -> dict[str, Any]:
+    return {"dish_id": dish["id"], "dish": dish["name"], "restaurant_id": restaurant["id"], "restaurant": restaurant["name"],
+            "price": dish["price"], "eta_minutes": dish["eta_minutes"], "rating": dish.get("rating")}
+
+
+def format_options(options: list[dict[str, Any]], heading: str = "I found these safe options") -> str:
+    lines = [f"{index}. {item['dish']} — {item['restaurant']} · ₹{item['price']} · {item['eta_minutes']} min ETA" for index, item in enumerate(options, 1)]
+    return f"{heading}:\n" + "\n".join(lines) + "\nReply with an option number, dish name, or restaurant name and I’ll add only that choice."
+
+
+def choose_option(text: str, options: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    if not options: return None
+    match = re.search(r"\b(?:option|choice|number|no\.?|#)?\s*(\d{1,2})\b", text.lower())
+    if match:
+        index = int(match.group(1)) - 1
+        if 0 <= index < len(options): return options[index]
+    lowered = text.lower().strip()
+    return next((item for item in options if item["dish"].lower() in lowered or item["restaurant"].lower() in lowered), None)
+
+
 def latest_order_for(user: dict[str, Any]) -> dict[str, Any] | None:
     orders = list_orders(user)
     return orders[-1] if orders else None
@@ -437,6 +457,9 @@ def run_genie(user: dict[str, Any], text: str, conversation: list[dict[str, Any]
     last_reply = latest.get("reply", "")
     if is_confirmation(text) and re.search(r"cart is from another restaurant|keep it, or clear it|already have .* in your cart", last_reply, re.I): return {"reply": "Please choose explicitly: say “keep it” to keep the current cart, or “clear it and switch” to start the new restaurant. I won’t place an order from a bare yes here.", "trace": trace, "cart": tool("view_cart")}
     if re.fullmatch(r"\s*(keep it|keep my cart)[!. ]*", text, re.I) and re.search(r"cart is from another restaurant|already have .* in your cart", last_reply, re.I): return {"reply": "I kept your current cart unchanged. Tell me when you want to preview or edit it.", "trace": trace, "cart": tool("view_cart")}
+    previous_options = latest.get("options") if isinstance(latest.get("options"), list) else []
+    selected_option = choose_option(text, previous_options)
+    if previous_options and is_confirmation(text) and not selected_option: return {"reply": "Please choose one of the listed options first. I will show a cart preview after you select it, and I still need a separate “yes” before placing an order.", "trace": trace, "cart": tool("view_cart"), "options": previous_options}
     if re.search(r"\b(don['’]?t|do not|never)\s+cancel\b", lower): return {"reply": "Understood. I will leave your order unchanged.", "trace": trace, "cart": tool("view_cart")}
     if re.search(r"\b(show|view|see|get|check|what(?:'s| is))\b.*\b(bill|invoice|total)\b|\b(?:my\s+)?(?:bill|invoice)\b", lower):
         current = tool("view_cart")
@@ -462,6 +485,13 @@ def run_genie(user: dict[str, Any], text: str, conversation: list[dict[str, Any]
         if not recent: return {"reply": "You do not have an order to track yet.", "trace": trace, "cart": tool("view_cart")}
         current_order = tool("track_order", {"order_id": recent["id"]})
         return {"reply": f"Your order {current_order['id']} is currently {current_order['status'].replace('_', ' ').lower()}.", "trace": trace, "cart": tool("view_cart"), "order": current_order}
+    if re.search(r"\b(menu|menus|dishes)\b", lower):
+        restaurant = next((item for item in restaurants if item["city"].lower() == user["profile"]["city"].lower() and item["name"].lower() in lower), None)
+        if not restaurant: return {"reply": "Which restaurant should I open? Tell me its name and I’ll show its safe, available menu.", "trace": trace, "cart": tool("view_cart")}
+        menu_result = tool("get_menu", {"restaurant_id": restaurant["id"], "max_price": user["profile"]["budget"]})
+        menu_options = [option_payload(item, menu_result["restaurant"]) for item in menu_result["menu"]]
+        if not menu_options: return {"reply": f"I couldn’t find a safe available dish at {restaurant['name']} within your profile limits.", "trace": trace, "cart": tool("view_cart")}
+        return {"reply": format_options(menu_options, f"Safe menu at {restaurant['name']}"), "trace": trace, "cart": tool("view_cart"), "options": menu_options}
     context = next((x.get("message", "") for x in reversed(conversation) if x.get("message")), "")
     request = normalize_plan(override, user, text) if override else parse_request(text, user, context)
     if request.get("ambiguous"): return {"reply": "What would you like today — a cuisine or dish, your budget, or a delivery-time limit?", "trace": trace, "cart": tool("view_cart")}
@@ -480,30 +510,40 @@ def run_genie(user: dict[str, Any], text: str, conversation: list[dict[str, Any]
     if re.search(r"make it two|make that two", lower):
         if not current["items"]: return {"reply": "I can edit your order, but there is no active cart yet. Which dish should I start with?", "trace": trace, "cart": current}
         if len(current["items"]) == 1:
-            item = current["items"][0]; cart = add_to_cart(user, item["id"], 1); preview = preview_order(user)
+            item = current["items"][0]; cart = tool("add_to_cart", {"dish_id": item["id"], "quantity": 1}); preview = tool("preview_order")
             return {"reply": f"{format_cart(cart)} I updated the quantity. Say “yes” when you want me to place it.", "trace": trace, "cart": cart, "confirmation_id": preview["confirmation_id"], "order_preview": preview}
     if re.search(r"\b(clear|empty)\b.*\b(cart|it)\b", text, re.I):
-        current = tool("clear_cart")
+        current = clear_cart(user)
         if not re.search(r"\b(switch|change|move)\s+to\b", text, re.I): return {"reply": "I cleared your cart. What would you like to order instead?", "trace": trace, "cart": current}
-    if request.get("usual"):
-        result = search_restaurants(user, {"max_price": max(1, request["budget"] - (39 if request.get("budgetExplicit") else 0)), "max_eta_minutes": request.get("eta"), "prefer_usual": True, "limit": 50})
+    forced_choice = None
+    if selected_option:
+        forced_dish = dish_by_id.get(selected_option["dish_id"]); forced_restaurant = restaurant_by_id.get(selected_option["restaurant_id"])
+        if forced_dish and forced_restaurant: forced_choice = (public_dish(forced_dish, forced_restaurant, user["profile"]), public_restaurant(forced_restaurant, user["profile"], forced_dish))
+    if forced_choice:
+        choice = forced_choice
+    elif request.get("usual"):
+        result = tool("search_restaurants", {"max_price": max(1, request["budget"] - (39 if request.get("budgetExplicit") else 0)), "max_eta_minutes": request.get("eta"), "prefer_usual": True, "limit": 50})
         if not result["applied_filters"]["usual_found"]: return {"reply": "I don’t have a past order to remember yet. Place one order first, then I can bring back your usual safely.", "trace": trace, "cart": current}
     else:
-        result = search_restaurants(user, {"query": query or request.get("restaurantQuery"), "cuisine": request.get("cuisine"), "max_price": max(1, request["budget"] - (39 if request.get("budgetExplicit") else 0)), "max_eta_minutes": request.get("eta"), "limit": 50})
-    all_dishes = [(dish, entry["restaurant"]) for entry in result["restaurants"] if entry["restaurant"]["is_open"] for dish in entry["dishes"]]
+        result = tool("search_restaurants", {"query": query or request.get("restaurantQuery"), "cuisine": request.get("cuisine"), "max_price": max(1, request["budget"] - (39 if request.get("budgetExplicit") else 0)), "max_eta_minutes": request.get("eta"), "limit": 50})
+    all_dishes = [] if forced_choice else [(dish, entry["restaurant"]) for entry in result["restaurants"] if entry["restaurant"]["is_open"] for dish in entry["dishes"]]
     if request.get("spicy"): all_dishes = [(d, r) for d, r in all_dishes if d["spice_level"] >= 3]
     if request.get("lessSpicy"): all_dishes = [(d, r) for d, r in all_dishes if d["spice_level"] <= 2]
     all_dishes.sort(key=lambda item: (item[0]["eta_minutes"] if request.get("light") else -item[0]["rating"], item[0]["price"]))
     if query: all_dishes = [(d, r) for d, r in all_dishes if query in d["name"].lower()]
-    choice = all_dishes[0] if all_dishes else None
+    choice = forced_choice or (all_dishes[0] if all_dishes else None)
     if not choice:
         reply = f"I couldn't find a dish matching “{query}” in {user['profile']['city']} with those limits. I won’t substitute a different dish without asking. Would you like to change the delivery time, city, or dish?" if query else "I couldn't find a safe match with those constraints. Would you like to relax the budget or delivery time?"
         return {"reply": reply, "trace": trace, "cart": current}
+    if not forced_choice:
+        options = [option_payload(dish, restaurant) for dish, restaurant in all_dishes[:10]]
+        heading = f"Safe matches for “{query}”" if query else "Safe matches for your request"
+        return {"reply": format_options(options, heading), "trace": trace, "cart": current, "options": options}
     dish, restaurant = choice
     if current["items"] and current["items"][0]["restaurant_id"] != dish["restaurant_id"]: return {"reply": f"Your cart is from another restaurant. Should I keep it, or clear it and switch to {restaurant['name']}?", "trace": trace, "cart": current}
-    try: cart = add_to_cart(user, dish["id"], int(request.get("quantity", 1)))
+    try: cart = tool("add_to_cart", {"dish_id": dish["id"], "quantity": int(request.get("quantity", 1))})
     except Exception as exc: return {"reply": f"I found a match but could not add it safely: {exc}", "trace": trace, "cart": current}
-    preview = preview_order(user)
+    preview = tool("preview_order")
     if preview["requires_reconfirmation"]: return {"reply": f"{format_cart(cart)} This is above ₹2,000, so I need you to explicitly confirm the higher amount before I can prepare a final confirmation.", "trace": trace, "cart": cart, "confirmation_id": preview["confirmation_id"], "order_preview": preview}
     return {"reply": f"I found {dish['name']} from {restaurant['name']}. {format_cart(cart)} Say “yes” to place it.", "trace": trace, "cart": cart, "confirmation_id": preview["confirmation_id"], "order_preview": preview}
 

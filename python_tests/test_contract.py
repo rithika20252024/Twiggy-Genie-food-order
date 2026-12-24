@@ -42,7 +42,11 @@ def test_natural_language_grounding_and_cart_checkout():
     assert normalize_plan({"query": "breakfast", "light": False}, user, "breakfast under ₹250 in 30 minutes")["query"] is None
     assert normalize_plan({"query": "masala"}, user, "i want mysor masala")["query"] == "mysore masala"
     first = run_genie(user, "veg under 300", [])
-    preview = run_genie(user, "place my cart order", [{"message": "veg under 300", **first}])
+    assert "search_restaurants" in [row["name"] for row in first["trace"] if row["type"] == "tool_start"]
+    chosen = run_genie(user, "option 1", [{"message": "veg under 300", **first}])
+    assert chosen["confirmation_id"]
+    assert {"add_to_cart", "preview_order"}.issubset({row["name"] for row in chosen["trace"] if row["type"] == "tool_start"})
+    preview = run_genie(user, "place my cart order", [{"message": "option 1", **chosen}])
     assert preview["confirmation_id"]
     assert "existing cart" in preview["reply"]
     assert not preview.get("order")
@@ -73,4 +77,15 @@ def test_bill_cancel_and_tracking_commands_call_the_requested_tools():
     cancelled = run_genie(user, "cancel my order", [{"message": "yes", **placed}])
     assert "cancel_order" in [row["name"] for row in cancelled["trace"] if row["type"] == "tool_start"]
     assert cancelled["order"]["status"] == "CANCELLED"
+
+
+def test_menu_request_lists_safe_choices_before_adding():
+    app = __import__("app")
+    user, _ = create_eval_user({"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500})
+    restaurant = next(item for item in app.restaurants if item["city"] == "Bengaluru")
+    menu = run_genie(user, f"show me the menu of {restaurant['name']}", [])
+    assert "get_menu" in [row["name"] for row in menu["trace"] if row["type"] == "tool_start"]
+    assert menu["options"]
+    chosen = run_genie(user, "option 1", [{"message": "show menu", **menu}])
+    assert "add_to_cart" in [row["name"] for row in chosen["trace"] if row["type"] == "tool_start"]
 
