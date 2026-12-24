@@ -98,9 +98,17 @@ The evaluator intentionally reports the zero cost rather than inventing an LLM s
 
 Good-to-have coverage: G1 is implemented with SSE and a visible tool trace; G3 is implemented through the order-status simulator and tracking API. G2 preference memory and the bonus voice/Hinglish/group/weather features are not claimed.
 
-### Deployment note
+### Neon deployment
 
-The included Vercel adapter is suitable for a demo deployment, but `src/store.js` intentionally uses in-memory state. A production deployment with multiple serverless instances needs a durable adapter (Postgres/Neon, Redis, or equivalent) for tokens, carts, confirmations, and orders. The commerce and MCP contracts are isolated so that adapter can replace the maps without changing the safety rules.
+The app now persists users, bearer tokens, carts, confirmations, orders, and audit events in Neon Postgres. `src/store.js` remains the fast in-process cache used by the commerce functions, while `src/persistence.js` hydrates it from Neon at authentication and writes changes transactionally after mutations.
+
+For Vercel, add the pooled application URL as `DATABASE_URL`. For schema work, also add the direct/unpooled URL as `DATABASE_URL_UNPOOLED`, then run:
+
+```bash
+DATABASE_URL_UNPOOLED="postgresql://..." npm run db:migrate
+```
+
+The first authenticated request also safely bootstraps the idempotent schema from `db/schema.sql`, so a correctly configured deployment can recover if migration was not run separately. Never commit either URL; `.env`, `.env.local`, and local variants are ignored.
 
 ## Walkthrough notes
 

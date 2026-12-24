@@ -14,7 +14,7 @@ browser / Claude / Cursor / MCP Inspector
                  |                      |
           guardrails.js             store.js
                  |                      |
-        seeded JSON catalogue     isolated in-memory state
+        seeded JSON catalogue     Neon Postgres + process cache
 ```
 
 ## Boundaries
@@ -29,7 +29,7 @@ browser / Claude / Cursor / MCP Inspector
 
 `guardrails.js` contains pure diet/allergen functions and normalizes common aliases such as `groundnut → peanut`, `milk → dairy`, and `prawn → shellfish`.
 
-`store.js` loads the 120 restaurants, 3,000 dishes, and 40 intents, then maintains users, opaque tokens, carts, confirmations, and orders. The demo uses in-memory state so a fresh process is deterministic; a production adapter can replace these maps with Postgres without changing the commerce contract.
+`store.js` loads the 120 restaurants, 3,000 dishes, and 40 intents, then provides the fast process-local maps used by commerce. `persistence.js` uses the pooled `DATABASE_URL` for application traffic, hydrates a user's state after bearer-token authentication, and commits user-scoped tokens, carts, confirmations, orders, and events to Neon. `DATABASE_URL_UNPOOLED` is reserved for the migration script.
 
 ## Order lifecycle
 
