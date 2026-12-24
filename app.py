@@ -49,7 +49,9 @@ CITY_CENTERS = {
     "Bengaluru": (12.9716, 77.5946), "Mumbai": (19.076, 72.8777), "Delhi": (28.6139, 77.209),
     "Hyderabad": (17.385, 78.4867), "Pune": (18.5204, 73.8567), "Chennai": (13.0827, 80.2707)
 }
-ORDER_STEPS = [("PLACED", 0), ("ACCEPTED", 4), ("PREPARING", 8), ("OUT_FOR_DELIVERY", 13), ("DELIVERED", 20)]
+# A visible simulator timeline: long enough to watch each state in the UI,
+# short enough for a challenge walkthrough.
+ORDER_STEPS = [("PLACED", 0), ("ACCEPTED", 8), ("PREPARING", 18), ("OUT_FOR_DELIVERY", 32), ("DELIVERED", 48)]
 
 
 def now_iso() -> str:
@@ -862,7 +864,7 @@ async def order_stream(order_id: str, authorization: str | None = Header(default
     user = authenticated(authorization)
     def events():
         last = None
-        for _ in range(25):
+        for _ in range(55):
             try:
                 order = track_order(user, order_id)
                 if order["status"] != last:
