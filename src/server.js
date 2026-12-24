@@ -53,7 +53,7 @@ async function route(req, res) {
   const method = req.method;
 
   if (method === "OPTIONS") { res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type,mcp-session-id", "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS" }); return res.end(); }
-  if (path === "/health") return json(res, 200, { ok: true, service: "twiggy-genie", dataset: { restaurants: 120, dishes: 3000 } });
+  if (path === "/health" || path === "/api/health") return json(res, 200, { ok: true, service: "twiggy-genie", dataset: { restaurants: 120, dishes: 3000 } });
   if (method === "GET" && !path.startsWith("/api/") && path !== "/mcp") {
     const requested = path === "/" ? "/index.html" : path;
     const file = pathUtil.join(PUBLIC_DIR, requested);
@@ -84,7 +84,7 @@ async function route(req, res) {
     catch (error) { return json(res, 400, { error: error.message }); }
   }
 
-  if (path === "/mcp" && method === "POST") {
+  if ((path === "/mcp" || path === "/api/mcp") && method === "POST") {
     const user = authenticated(req, res); if (!user) return;
     try {
       const body = await readBody(req);
@@ -129,3 +129,4 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
 }
 
 export { server };
+export { route };
