@@ -110,7 +110,7 @@ For production model planning, configure:
 
 ```bash
 GOOGLE_GENERATIVE_AI_API_KEY=your-key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 ## Required evaluator token contract

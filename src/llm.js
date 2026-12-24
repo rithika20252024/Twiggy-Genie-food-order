@@ -1,6 +1,6 @@
 import { runGenie } from "./agent.js";
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const API_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
 function jsonFromModel(text) {
@@ -68,6 +68,7 @@ export async function planWithGemini({ user, text, conversation, cart }) {
   const response = await fetch(`${API_URL}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
+    signal: AbortSignal.timeout(Number(process.env.GEMINI_TIMEOUT_MS || 7000)),
     body: JSON.stringify({
       system_instruction: { parts: [{ text: systemInstruction(user.profile, cart) }] },
       contents,
