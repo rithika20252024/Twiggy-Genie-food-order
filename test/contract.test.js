@@ -134,6 +134,15 @@ test("LLM plans preserve compound dishes and Genie explains allergen blocks",()=
   assert.match(result.reply,/made from dairy|avoids dairy/i);
   assert.equal(result.cart.items.length,0);
 });
+test("LLM plans treat light meal as a preference, not an invented dish",()=>{
+  const plan=normalizePlan({query:"doyesa light meal",light:true},{budget:500},"a light meal under ₹250 in 30 minutes");
+  assert.equal(plan.query,undefined);
+  assert.equal(plan.light,true);
+  const {user}=createEvalUser({diet:"veg",allergens:[],city:"Chennai",budget:500});
+  const result=runGenie(user,"a light meal under ₹250 in 30 minutes",[],plan);
+  assert.ok(result.confirmation_id);
+  assert.ok(result.cart.items[0].eta_minutes<=30);
+});
 test("Group ordering shares a safe basket and imports it into a member cart",()=>{
   const owner=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700}).user;
   const member=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700}).user;

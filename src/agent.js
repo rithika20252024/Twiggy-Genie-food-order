@@ -34,6 +34,7 @@ function parseRequest(text, profile, contextText = "") {
     quantity: quantityMatch ? Number(quantityMatch[1] || quantityMatch[2]) : 1,
     spicy: /spicy|hot|fiery|teekha|teekhi|mirchi|tez/.test(lower),
     lessSpicy: /less spicy|mild|not spicy|kam teekha|kam mirchi|halka/.test(lower),
+    light: /light meal|healthy meal|something light|low calorie|halka khana/.test(lower),
     jain: /\bjain\b/.test(lower),
     diet,
     usual: /\b(usual|repeat|same as last|last order|phir se)\b/.test(lower),
@@ -186,7 +187,7 @@ export function runGenie(user, text, conversation = [], requestOverride = null) 
     .filter(({ restaurant }) => restaurant.is_open)
     .filter(({ dish }) => request.spicy ? dish.spice_level >= 3 : true)
     .filter(({ dish }) => request.lessSpicy ? dish.spice_level <= 2 : true)
-    .sort((a, b) => ((!request.usual && !request.restaurantQuery && avoidRestaurantId) ? Number(a.dish.restaurant_id === avoidRestaurantId) - Number(b.dish.restaurant_id === avoidRestaurantId) : 0) || (request.usual ? Number(search.applied_filters.usual_dish_ids?.includes(b.dish.id)) - Number(search.applied_filters.usual_dish_ids?.includes(a.dish.id)) : 0) || (request.spicy ? b.dish.spice_level - a.dish.spice_level : b.dish.rating - a.dish.rating) || a.dish.price - b.dish.price);
+    .sort((a, b) => ((!request.usual && !request.restaurantQuery && avoidRestaurantId) ? Number(a.dish.restaurant_id === avoidRestaurantId) - Number(b.dish.restaurant_id === avoidRestaurantId) : 0) || (request.usual ? Number(search.applied_filters.usual_dish_ids?.includes(b.dish.id)) - Number(search.applied_filters.usual_dish_ids?.includes(a.dish.id)) : 0) || (request.light ? a.dish.eta_minutes - b.dish.eta_minutes || a.dish.prep_minutes - b.dish.prep_minutes || a.dish.price - b.dish.price : request.spicy ? b.dish.spice_level - a.dish.spice_level : b.dish.rating - a.dish.rating) || a.dish.price - b.dish.price);
   const dishMatches = request.query
     ? ranked.filter(({ dish }) => dish.name.toLowerCase().includes(request.query.toLowerCase()))
     : ranked;
