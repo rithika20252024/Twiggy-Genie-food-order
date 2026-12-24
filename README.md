@@ -96,7 +96,7 @@ uv run pytest -q python_tests
 uv run python python_scripts/eval_all.py
 ```
 
-The preserved Node implementation can still be verified with `npm install`, `npm test`, `npm run eval`, and `npm run eval:all`.
+The preserved Node implementation is available at the rollback tag `pre-python-migration-4b6383b`; checkout that tag to run its original `npm install`, `npm test`, `npm run eval`, and `npm run eval:all` commands.
 
 `npm run eval` runs the first 25 challenge intents required by the brief. `npm run eval:all` runs all 40 intents from `data/intents.json` with the same diet, allergen, budget, confirmation, refusal, clarification, high-value, and prompt-injection checks.
 
