@@ -146,7 +146,7 @@ export async function runGenieWithLLM(user, text, conversation = []) {
   try {
     const request = await planWithGemini({ user, text, conversation, cart: currentCart });
     const result = runGenie(user, text, conversation, request);
-    result.llm = { provider: "google", model: process.env.GEMINI_MODEL || DEFAULT_MODEL, planner: "gemini" };
+    result.llm = { provider: "google", model: process.env.GEMINI_MODEL || DEFAULT_MODEL, planner: "gemini", transport: "interactions" };
     return result;
   } catch (error) {
     const result = runGenie(user, text, conversation);
