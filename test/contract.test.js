@@ -10,6 +10,7 @@ test("confirmation is invalidated when the cart changes",()=>{const {user}=creat
 test("MCP exposes the required typed tools",()=>{for(const name of ["search_restaurants","get_menu","add_to_cart","view_cart","preview_order","place_order","track_order","cancel_order"])assert.ok(TOOL_DEFINITIONS.some(tool=>tool.name===name))});
 test("every MCP tool advertises an output schema",()=>{for(const tool of TOOL_DEFINITIONS){assert.equal(tool.inputSchema.type,"object");assert.equal(tool.outputSchema.type,"object");assert.ok(tool.outputSchema.required?.length)}});
 test("MCP calls use the same commerce guardrails",()=>{const {user}=createEvalUser({diet:"jain",allergens:[],city:"Mumbai",budget:500});const result=callTool(user,"search_restaurants",{max_price:500});assert.ok(result.restaurants.length>0);assert.ok(result.restaurants.flatMap(entry=>entry.dishes).every(dish=>dish.jain_friendly))});
+test("MCP search supports an explicit vegetarian filter",()=>{const {user}=createEvalUser({diet:"nonveg",allergens:[],city:"Bengaluru",budget:700});const result=callTool(user,"search_restaurants",{veg:true,max_price:700});assert.ok(result.restaurants.length>0);assert.ok(result.restaurants.flatMap(entry=>entry.dishes).every(dish=>dish.veg_type==="veg"))});
 test("high-value orders require a second confirmation and Genie can complete it",()=>{
   const source=dishes.find(dish=>dish.price*20>2000&&dish.veg_type==="veg"&&restaurantById.get(dish.restaurant_id)?.is_open);
   assert.ok(source);
