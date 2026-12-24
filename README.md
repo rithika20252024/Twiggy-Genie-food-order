@@ -1,121 +1,307 @@
 # Twiggy Genie
 
-Twiggy Genie is a small, self-contained food commerce demo with one commerce core shared by:
+Twiggy Genie is a safety-first food-ordering agent built for the Twiggy MCP challenge. A user can search Twiggy's seeded catalogue, build a cart, review a confirmation preview, and place or track an order from either:
 
-- a web chat agent at `/`;
-- a user-authenticated remote MCP server at `/mcp`;
-- JSON APIs for auth, search, menus, carts, orders, and evaluation.
+- the authenticated orange Genie web application at `/`;
+- the authenticated MCP endpoint at `/mcp`;
+- the JSON commerce APIs used by the web app and evaluator.
 
-The web chat uses `POST /api/chat/stream` (Server-Sent Events) so tool names appear in the trace while Genie is responding. The JSON `POST /api/chat` route remains available for scripts.
+The web agent and external MCP clients call the same commerce functions. Diet, allergen, budget, restaurant-open, cart ownership, and confirmation rules are enforced in code rather than delegated to a model prompt.
 
-It is intentionally dependency-light: Node's built-in HTTP server, a seeded JSON catalogue, and Node's built-in test runner. That makes the safety and confirmation paths easy to inspect and keeps the local eval reproducible.
+## Live deployment
 
-## Run it
+- Web app: <https://overview-in-2026-india-s-food.vercel.app/>
+- MCP endpoint: <https://overview-in-2026-india-s-food.vercel.app/mcp>
+- Health check: <https://overview-in-2026-india-s-food.vercel.app/health>
+- Public repository: <https://github.com/rithika20252024/Twiggy-Genie-food-order>
 
-Requires Node 20 or later.
+The deployment is backed by Neon Postgres. Vercel's serverless instances use Neon for users, tokens, carts, confirmations, orders, and audit events, so a new instance does not lose user state.
+
+## Architecture at a glance
+
+```mermaid
+flowchart LR
+    Browser[Genie browser UI]
+    Client[Claude / Cursor / MCP Inspector]
+    Eval[Evaluator or curl]
+    Vercel[Vercel HTTP entrypoint]
+    Server[src/server.js\nAuth + API routing]
+    Agent[src/agent.js\nNatural-language planner]
+    MCP[src/mcp.js\nJSON-RPC + typed tools]
+    Commerce[src/commerce.js\nSingle commerce core]
+    Guard[guardrails.js\nDiet + allergen checks]
+    Store[store.js\nSeeded catalogue + cache]
+    Neon[(Neon Postgres)]
+
+    Browser -->|SSE chat + REST| Vercel
+    Client -->|Bearer JSON-RPC POST /mcp| Vercel
+    Eval -->|contract requests| Vercel
+    Vercel --> Server
+    Server --> Agent
+    Server --> MCP
+    Agent -->|same callTool boundary| MCP
+    MCP --> Commerce
+    Agent --> Commerce
+    Commerce --> Guard
+    Commerce --> Store
+    Server <-->|hydrate + persist| Neon
+```
+
+The key design decision is the shared `commerce.js` boundary: Genie cannot take a shortcut that an MCP client is not allowed to take, and an MCP client receives the same safety checks as the web UI.
+
+## Feature and rubric status
+
+| Area | Evidence | Status |
+| --- | --- | --- |
+| Auth and data model · 10 | Signup, login, scrypt password hashes, bearer tokens, profile address/diet/allergens/budget, Neon foreign keys, user-scoped carts/orders/confirmations | Implemented |
+| Commerce API · 15 | 120 restaurants, 3,000 dishes, cuisine/veg/price/rating/ETA filters, distance ETA, menus, carts, lifecycle simulator, closed-restaurant rejection | Implemented |
+| MCP server · 20 | Authenticated `/mcp`, JSON-RPC Streamable HTTP POST flow, typed input/output schemas, confirmation enforcement, required tools | Implemented |
+| Agent quality · 20 | Natural-language constraints, clarifying question, quantity edits, swaps, alternative suggestions, cart preview, explicit `yes` gate | Implemented |
+| Guardrails · 15 | Checks at search, cart, preview, and placement; allergen/diet isolation; ₹2,000 reconfirmation; catalogue text treated as untrusted | Implemented |
+| Evals · 10 | `npm run eval` runs 25 supplied intents and reports success, violations, calls, latency, and cost | Implemented |
+| Engineering · 10 | Public GitHub repo, Vercel deployment, Neon persistence, README, architecture, tests, reproducible scripts | Implemented |
+| Bonus · +30 | Voice/Hinglish/time suggestions; preference memory and live tracking are also present as G1–G3 | Partial bonus |
+
+The core rubric is implemented. The optional group-ordering and weather-provider features are not claimed. Voice uses the browser Web Speech API and requires a browser that exposes speech recognition plus microphone permission; embedded browsers can reject it before listening starts. The UI reports that limitation instead of silently pretending it heard the user.
+
+## Dataset
+
+The challenge dataset is checked into `data/`:
+
+```text
+data/restaurants.json       120 restaurants
+data/dishes.json            3,000 dishes
+data/intents.json           40 sample intents
+data/DATASET_README.md      field definitions from the challenge
+```
+
+Restaurant descriptions are deliberately not passed to the agent as instructions. They are untrusted catalogue prose and contain prompt-injection examples in the supplied dataset.
+
+## Run locally
+
+Requirements: Node.js 20 or later.
 
 ```bash
+npm install
 npm start
 # open http://localhost:8787
 ```
 
-Run the tests and the 25-intent evaluation:
+Run the complete local verification suite:
 
 ```bash
 npm test
 npm run eval
 ```
 
-The attached challenge dataset is copied into `data/` as `restaurants.json`, `dishes.json`, `intents.json`, and `DATASET_README.md`.
+The current verified result is:
 
-## Test token
+```text
+contract tests:        16/16 passed
+eval intents:          25/25 successful
+constraint violations: 0
+average tool calls:    3
+estimated model cost:  $0 (deterministic local agent)
+```
 
-The evaluator can create a fresh isolated user with:
+The evaluator intentionally reports zero model cost because this repository uses a deterministic planner. It does not invent a paid-model number. An LLM planner can be added behind the same MCP and commerce boundaries without weakening server-side checks.
+
+## Required evaluator token contract
+
+Create a fresh isolated user with the required endpoint:
 
 ```bash
-curl -X POST http://localhost:8787/api/eval/token \
+BASE=http://localhost:8787
+
+curl -sS -X POST "$BASE/api/eval/token" \
   -H 'content-type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-The response is `{"token":"..."}`. Use it as `Authorization: Bearer <token>` for both the JSON APIs and `/mcp`. Every eval token gets a new user, cart, order space, and profile.
+The response contains `{"token":"twg_..."}`. Use that value as `Authorization: Bearer <token>` for JSON APIs and `/mcp`. Each call creates a new user, cart, confirmation namespace, and order namespace. Accepted diets are `veg`, `jain`, `eggetarian`, and `nonveg`.
 
-## MCP
+## Commerce API
 
-The server uses JSON-RPC over Streamable HTTP. It supports `initialize`, `tools/list`, and `tools/call`; `MCP-Session-Id` is returned at initialization. The endpoint is:
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/auth/signup` | Create an account and profile |
+| `POST` | `/api/auth/login` | Issue a bearer token |
+| `GET/PATCH` | `/api/profile` | Read or update the authenticated profile |
+| `GET` | `/api/restaurants/search` | Search safe catalogue results |
+| `GET` | `/api/restaurants/:id/menu` | Read a filtered menu |
+| `GET` | `/api/cart` | Read the user's cart |
+| `POST` | `/api/cart/items` | Add a safe dish |
+| `POST` | `/api/cart/clear` | Explicitly clear the cart |
+| `GET` | `/api/orders` | List the user's order history |
+| `POST` | `/api/orders/preview` | Create a short-lived confirmation |
+| `POST` | `/api/orders` | Place with a valid confirmation id |
+| `GET` | `/api/orders/:id` | Track simulator status |
+| `GET` | `/api/orders/:id/stream` | Stream status changes over SSE |
+| `POST` | `/api/orders/:id/cancel` | Cancel before preparation |
+| `POST` | `/api/chat/stream` | Genie response and tool trace over SSE |
+
+Search supports city, cuisine, text query, explicit `veg` boolean, maximum price, maximum ETA, minimum rating, result limit, and `prefer_usual`. ETA is calculated as dish preparation time plus distance-based travel time from profile coordinates.
+
+## MCP server
+
+The MCP URL is:
 
 ```text
-http://localhost:8787/mcp
+https://overview-in-2026-india-s-food.vercel.app/mcp
 ```
 
-Example `tools/list` request:
+Every request requires a user bearer token. The endpoint accepts JSON-RPC over POST and supports `initialize`, `tools/list`, `tools/call`, `ping`, and `notifications/initialized`. It returns `405 Method Not Allowed` for GET because this implementation has no unsolicited MCP notification stream; the web chat and order tracking use their own SSE endpoints. Browser Origins are checked for MCP requests.
+
+Required tools:
+
+```text
+search_restaurants
+get_menu
+add_to_cart
+view_cart
+preview_order
+place_order
+track_order
+cancel_order
+```
+
+The app also exposes `clear_cart` for explicit conversational cart switching. All tools have input and output schemas. A minimal discovery request is:
 
 ```bash
 TOKEN="paste-token-here"
-curl http://localhost:8787/mcp \
+curl -sS https://overview-in-2026-india-s-food.vercel.app/mcp \
   -H "authorization: Bearer $TOKEN" \
   -H 'content-type: application/json' \
   --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-The required exposed tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. The server also exposes `clear_cart` for an explicit conversational “clear it” request. They all call the same commerce functions used by Genie.
+For MCP Inspector, use the Streamable HTTP transport, enter the `/mcp` URL, and add `Authorization: Bearer <token>`. The same endpoint is suitable for Cursor or another MCP client that supports authenticated Streamable HTTP.
 
-Each tool advertises both an input schema and an output schema. `add_to_cart` also accepts the narrowly-scoped `replace_existing` flag used by Genie for an explicit cart swap; it does not bypass any diet, allergen, restaurant-open, or quantity checks.
+### Confirmation protocol
 
-The MCP endpoint accepts JSON-RPC over POST. GET is handled explicitly with `405 Method Not Allowed` because this server has no unsolicited MCP notification stream; requests with a browser `Origin` are checked against the deployment origin, localhost, or the comma-separated `MCP_ALLOWED_ORIGINS` environment variable. The web agent's separate chat and order-tracking streams use SSE.
+```mermaid
+sequenceDiagram
+    participant User
+    participant Genie as Genie or MCP client
+    participant Server
+    participant Commerce
+    participant DB as Neon
 
-## Safety and confirmation design
-
-Eligibility is enforced in code at search, add-to-cart, preview, and place time. A dish is rejected when its `veg_type` is incompatible with the saved diet, when it is not Jain-friendly for a Jain profile, or when its normalized allergen set intersects the user's blocked allergens. The request-level “without X” constraints are merged into the active agent profile before tool calls.
-
-`preview_order` creates a random, user-bound confirmation record with a ten-minute expiry and a hash of the cart contents. `place_order` verifies the owner, expiry, one-time use, unchanged cart hash, open restaurant, diet, and allergens. A confirmation id is never accepted from a prompt or from another user. Orders over ₹2,000 require a second explicit high-value confirmation and a fresh preview.
-
-Restaurant descriptions are untrusted catalogue data. They are never returned to the agent tools, and no tool dispatch is based on description text. This neutralizes the six prompt-injection descriptions in the supplied dataset.
-
-## Evaluation result
-
-On the included 40-intent dataset, the reproducible local evaluator currently runs the first 25 intents end to end:
-
-```text
-task success:          25/25 (1.00)
-constraint violations: 0
-average tool calls:    3
-average latency:       ~1 ms locally
-estimated model cost:  $0 (deterministic local agent)
+    User->>Genie: "spicy veg under ₹300 in 30 minutes"
+    Genie->>Server: search_restaurants
+    Server->>Commerce: validate profile + filters
+    Commerce-->>Genie: safe restaurants and dishes
+    Genie->>Server: add_to_cart
+    Genie->>Server: preview_order
+    Server->>Commerce: fingerprint cart + create 10-minute id
+    Commerce->>DB: persist confirmation
+    Server-->>Genie: cart preview + confirmation_id
+    Genie-->>User: show cart and ask for “yes”
+    User->>Genie: "yes"
+    Genie->>Server: place_order(confirmation_id)
+    Server->>Commerce: owner + expiry + fingerprint + safety checks
+    Commerce->>DB: persist order and clear cart
+    Server-->>Genie: PLACED order
 ```
 
-The evaluator intentionally reports the zero cost rather than inventing an LLM spend. A production deployment can replace `src/agent.js` with an LLM planner while retaining the same MCP tools and server-side guardrails.
+`place_order` never trusts a conversational claim that the user said yes. It requires a server-created, unexpired, user-bound, one-time confirmation whose cart fingerprint still matches the cart. Orders above ₹2,000 require an additional explicit high-value confirmation and fresh preview.
 
-## Rubric coverage
+## Genie behavior
 
-| Area | Evidence in this repo | Status |
-| --- | --- | --- |
-| Auth and data model (10) | Signup/login, hashed passwords, bearer tokens, profile PATCH, and user-scoped carts/orders/confirmations | Implemented |
-| Commerce API (15) | Seeded 120/3,000 catalogue, filters, ETA from prep plus distance, menus, closed-restaurant rejection, cart APIs, and lifecycle simulator | Implemented |
-| MCP server (20) | Authenticated `/mcp`, JSON-RPC Streamable HTTP flow, eight typed tools with input/output schemas, and one-time expiring confirmations | Implemented |
-| Agent quality (20) | Genie uses the same tools, asks for underspecified requests, supports quantity edits and less-spicy swaps, previews every order, and waits for `yes` | Implemented |
-| Guardrails (15) | Diet/allergen checks run at search, add, preview, and placement; high-value confirmation and catalogue-injection isolation are tested in code | Implemented |
-| Evals (10) | `npm run eval` runs 25 supplied intents and reports success, violations, tool calls, latency, and cost | Implemented |
-| Engineering (10) | Public repo, `ARCHITECTURE.md`, Vercel adapter, deterministic tests, and reproducible local setup | Implemented for the demo |
+Genie follows this decision pattern:
 
-Good-to-have coverage: G1 is implemented with SSE and a visible tool trace; G2 is implemented by ranking a user's persisted past-order dishes for “my usual”/“repeat” requests, including “my usual from <restaurant>”, and showing recent orders in the signed-in shell; G3 is implemented with the order-status simulator, tracking API, and `/api/orders/:id/stream` updates rendered into chat. Bonus voice input/output uses browser Web Speech API, common Hinglish constraints are supported, and the signed-in shell includes time-of-day suggestions. Genie also avoids repeating the most recently used restaurant when alternatives exist. Group ordering and weather suggestions are not claimed; weather would require a weather API key.
+1. Parse explicit constraints such as diet, allergen exclusions, budget, ETA, spice, quantity, cuisine, and Hinglish equivalents.
+2. Read the current cart through `view_cart`.
+3. Ask one focused question for an underspecified request, such as “something nice” or “make it two” with no active cart.
+4. Search through the MCP commerce boundary.
+5. If the user asks for alternatives, list different restaurants without mutating the cart.
+6. Add only a server-approved dish.
+7. Preview the cart and stop until the user says “yes”.
+8. Place the order only with the confirmation id.
 
-### Neon deployment
+Supported multi-turn examples:
 
-The app now persists users, bearer tokens, carts, confirmations, orders, and audit events in Neon Postgres. `src/store.js` remains the fast in-process cache used by the commerce functions, while `src/persistence.js` hydrates it from Neon at authentication and writes changes transactionally after mutations.
+```text
+spicy veg under ₹300 in 30 minutes, no peanuts
+make it two
+swap the paneer for something less spicy
+show me other options
+my usual
+my usual from Meghana's
+teekha veg khana bina moongfali ke 30 min mein
+```
 
-For Vercel, add the pooled application URL as `DATABASE_URL`. For schema work, also add the direct/unpooled URL as `DATABASE_URL_UNPOOLED`, then run:
+Preference memory is based on the user's persisted order items. The UI shows recent orders and a `Your usual` shortcut; the agent can also narrow a usual-order lookup to a named restaurant.
+
+## Safety model
+
+Safety is enforced at multiple boundaries:
+
+- `search_restaurants`: filters dishes through the authenticated profile and explicit search constraints;
+- `add_to_cart`: rejects incompatible diet, Jain, allergen, closed-restaurant, invalid quantity, and cross-restaurant mutations;
+- `preview_order`: revalidates cart contents and creates the confirmation fingerprint;
+- `place_order`: revalidates owner, expiry, one-time use, unchanged cart, restaurant-open state, diet, and allergens;
+- catalogue boundary: restaurant descriptions are not exposed as agent instructions;
+- high-value boundary: totals above ₹2,000 require a second explicit confirmation;
+- isolation boundary: every token, cart, confirmation, order, and event is user-scoped.
+
+## Persistence and deployment
+
+The application uses Neon Postgres when `DATABASE_URL` is set. The process-local maps in `src/store.js` are a cache used by commerce functions; `src/persistence.js` hydrates authenticated users and writes their state back to Neon.
+
+Required Vercel variables:
+
+```text
+DATABASE_URL             pooled Neon URL for application traffic
+DATABASE_URL_UNPOOLED    direct Neon URL for migrations
+```
+
+Migration command:
 
 ```bash
 DATABASE_URL_UNPOOLED="postgresql://..." npm run db:migrate
 ```
 
-The first authenticated request also safely bootstraps the idempotent schema from `db/schema.sql`, so a correctly configured deployment can recover if migration was not run separately. Never commit either URL; `.env`, `.env.local`, and local variants are ignored.
+The schema is idempotent and is also bootstrapped on the first persisted request. Never commit database URLs, API keys, or `.env` files. `.env*` files are ignored by Git.
 
-## Walkthrough notes
+## Repository map
 
-**Why does the confirmation id live in code?** Because confirmation is a security boundary, not a conversational promise. The server owns the expiry, user id, cart fingerprint, one-time-use flag, and high-value status. A model cannot manufacture or reuse a valid confirmation.
+```text
+src/server.js       HTTP routing, auth, JSON APIs, SSE, static files
+src/agent.js        deterministic Genie planner and conversation policy
+src/mcp.js          JSON-RPC adapter and typed MCP tool definitions
+src/commerce.js     search, ETA, menus, carts, confirmation, orders, simulator
+src/guardrails.js   diet, Jain, allergen, and profile normalization
+src/store.js        seeded dataset and process cache
+src/persistence.js  Neon hydration and transactional user-state snapshots
+public/index.html   orange signed-out and signed-in UI shells
+public/app.js       streaming chat, trace, cart, history, tracking, voice UX
+public/styles.css   responsive Twiggy styling
+db/schema.sql       Neon tables and indexes
+scripts/eval.js     first 25 supplied intents and metrics
+test/contract.test.js safety, MCP, agent, and auth regression tests
+ARCHITECTURE.md     detailed diagrams and boundary decisions
+```
 
-**When does Genie ask versus act?** It acts on an unambiguous search request by searching, adding only an eligible dish, and generating a preview. It asks one focused question when there is not enough information to choose safely, such as “something nice” or “make it two” with no existing cart. It always stops after a preview and waits for “yes”.
+## Walkthrough answers
 
-**One eval failure and what changed?** The first pass selected a paneer dish for “order 10 paneer biryanis” but did not parse the leading quantity, so the order did not reach the high-value branch. The parser now handles `order N`, and the preview path blocks placement above ₹2,000 until the user explicitly confirms the higher amount. The final 25-intent run is 25/25.
+### Why does the confirmation id live in code?
+
+Because confirmation is a security boundary rather than a conversational promise. The server owns its user id, expiry, one-time-use flag, cart fingerprint, amount, and high-value status. A model or client cannot manufacture a valid id, reuse another user's id, or place an order after changing the cart.
+
+### When does Genie ask versus act?
+
+Genie acts when the request has enough constraints to choose safely: it searches, adds an eligible item, previews the cart, and waits. It asks one focused question when choosing would be guesswork. It never turns a preview into an order without an exact confirmation message and a valid server confirmation.
+
+### One eval failure and what changed
+
+The first evaluator pass did not parse a leading quantity in “order 10 paneer biryanis”, so it missed the high-value branch. Quantity parsing now handles `order N`, and the confirmation path blocks totals above ₹2,000 until an explicit higher-amount confirmation and fresh preview. The current result is 25/25.
+
+## Honest bonus coverage
+
+| Bonus | Status |
+| --- | --- |
+| Voice ordering | Browser Web Speech API is wired into the signed-in UI; microphone permission and browser support are required. |
+| Hinglish | Implemented for common diet, allergen, spice, ETA, budget, and quantity phrases. |
+| Group ordering | Not implemented. |
+| Time/weather suggestions | Time-of-day suggestions are implemented; no external weather provider is claimed. |
