@@ -1,7 +1,7 @@
 import { runGenie } from "./agent.js";
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
-const API_URL = "https://generativelanguage.googleapis.com/v1beta/models";
+const INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
 const OPENAI_API_URL = "https://api.openai.com/v1/responses";
 
 function jsonFromModel(text) {
@@ -119,20 +119,25 @@ export async function planWithGemini({ user, text, conversation, cart }) {
   const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!apiKey) throw new Error("GOOGLE_GENERATIVE_AI_API_KEY is not configured.");
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
-  const contents = [...conversationForModel(conversation), { role: "user", parts: [{ text: String(text) }] }];
-  const response = await fetch(`${API_URL}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+  const history = (Array.isArray(conversation) ? conversation : []).slice(-12).map((entry) => `${entry?.message ? "User" : "Genie"}: ${String(entry?.message || entry?.reply || "")}`).join("\n");
+  const input = `${systemInstruction(user.profile, cart)}\n\nRecent conversation:\n${history || "(new conversation)"}\n\nUser: ${String(text)}`;
+  const response = await fetch(INTERACTIONS_URL, {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    signal: AbortSignal.timeout(Number(process.env.GEMINI_TIMEOUT_MS || 7000)),
+    headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+    signal: AbortSignal.timeout(Number(process.env.GEMINI_TIMEOUT_MS || 25000)),
     body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemInstruction(user.profile, cart) }] },
-      contents,
-      generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
+      model,
+      input,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: PLAN_SCHEMA
+      }
     })
   });
   if (!response.ok) throw new Error(`Gemini request failed with ${response.status}.`);
   const body = await response.json();
-  const output = body.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("");
+  const output = body.steps?.find((step) => step.type === "model_output")?.content?.map((part) => part.text || "").join("") || body.output_text;
   return normalizePlan(jsonFromModel(output), user.profile, text);
 }
 
