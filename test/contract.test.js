@@ -5,6 +5,7 @@ import { addToCart, getMenu, placeOrder, previewOrder, searchRestaurants } from 
 import { runGenie } from "../src/agent.js";
 import { callTool, TOOL_DEFINITIONS } from "../src/mcp.js";
 import { addGroupItem, createGroup, importGroupToCart, joinGroup } from "../src/groups.js";
+import { normalizePlan } from "../src/llm.js";
 test("search results obey the authenticated diet and allergy profile",()=>{const {user}=createEvalUser({diet:"veg",allergens:["peanut"],city:"Bengaluru",budget:500});const result=searchRestaurants(user,{max_price:500});assert.ok(result.restaurants.length>0);for(const rr of result.restaurants)for(const dish of rr.dishes){assert.equal(dish.veg_type,"veg");assert.equal(dish.allergens.includes("peanut"),false)}});
 test("place_order rejects missing and mismatched confirmation ids",()=>{const first=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:500});const found=searchRestaurants(first.user,{max_price:500}).restaurants[0].dishes[0];addToCart(first.user,found.id,1);assert.throws(()=>placeOrder(first.user,"not-a-confirmation"),/Invalid confirmation/);const preview=previewOrder(first.user);const other=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:500});assert.throws(()=>placeOrder(other.user,preview.confirmation_id),/Invalid confirmation/);assert.ok(state.confirmations.has(preview.confirmation_id))});
 test("confirmation is invalidated when the cart changes",()=>{const {user}=createEvalUser({diet:"veg",allergens:[],city:"Pune",budget:1000});const first=searchRestaurants(user,{max_price:500}).restaurants[0].dishes[0];addToCart(user,first.id,1);const preview=previewOrder(user);addToCart(user,first.id,1);assert.throws(()=>placeOrder(user,preview.confirmation_id),/cart changed/)});
@@ -124,6 +125,14 @@ test("Genie keeps misspelled biryani intent when the delivery limit is relaxed",
   assert.doesNotMatch(relaxed.reply,/Peanut Chikki|Dabeli/);
   assert.match(relaxed.reply,/biryani|dish matching/i);
   if (relaxed.confirmation_id) assert.ok(relaxed.cart.items.some((item)=>/biryani/i.test(item.name)));
+});
+test("LLM plans preserve compound dishes and Genie explains allergen blocks",()=>{
+  const plan=normalizePlan({query:"Paneer Fried Rice",action:"search"},{budget:500});
+  assert.equal(plan.query,"paneer fried rice");
+  const {user}=createEvalUser({diet:"veg",allergens:["dairy"],city:"Bengaluru",budget:500});
+  const result=runGenie(user,"paneer fried rice",[],plan);
+  assert.match(result.reply,/made from dairy|avoids dairy/i);
+  assert.equal(result.cart.items.length,0);
 });
 test("Group ordering shares a safe basket and imports it into a member cart",()=>{
   const owner=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700}).user;

@@ -6,7 +6,7 @@ Twiggy Genie is a safety-first food-ordering agent built for the Twiggy MCP chal
 - the authenticated MCP endpoint at `/mcp`;
 - the JSON commerce APIs used by the web app and evaluator.
 
-The web agent and external MCP clients call the same commerce functions. Diet, allergen, budget, restaurant-open, cart ownership, and confirmation rules are enforced in code rather than delegated to a model prompt.
+Genie uses Gemini as its production intent planner. It converts natural language, typos, Hinglish, compound dishes, and multi-turn context into a typed plan, then passes that plan through the same MCP commerce functions used by external clients. Diet, allergen, budget, restaurant-open, cart ownership, and confirmation rules remain enforced in code rather than delegated to a model prompt.
 
 ## Live deployment
 
@@ -26,7 +26,7 @@ flowchart LR
     Eval[Evaluator or curl]
     Vercel[Vercel HTTP entrypoint]
     Server[src/server.js\nAuth + API routing]
-    Agent[src/agent.js\nNatural-language planner]
+    Agent[src/agent.js + llm.js\nGemini plan + safe executor]
     MCP[src/mcp.js\nJSON-RPC + typed tools]
     Commerce[src/commerce.js\nSingle commerce core]
     Guard[guardrails.js\nDiet + allergen checks]
@@ -97,14 +97,21 @@ npm run eval
 The current verified result is:
 
 ```text
-contract tests:        16/16 passed
+contract tests:        21/21 passed
 eval intents:          25/25 successful
 constraint violations: 0
 average tool calls:    3
-estimated model cost:  $0 (deterministic local agent)
+estimated model cost:  $0 (offline deterministic eval)
 ```
 
-The evaluator intentionally reports zero model cost because this repository uses a deterministic planner. It does not invent a paid-model number. An LLM planner can be added behind the same MCP and commerce boundaries without weakening server-side checks.
+The evaluator intentionally uses the safe local executor so results are reproducible without a network model call. Production chat uses Gemini when `GOOGLE_GENERATIVE_AI_API_KEY` is configured; if the model is temporarily unavailable, the server records an explicit fallback marker and keeps the same guarded executor.
+
+For production model planning, configure:
+
+```bash
+GOOGLE_GENERATIVE_AI_API_KEY=your-key
+GEMINI_MODEL=gemini-2.5-flash
+```
 
 ## Required evaluator token contract
 

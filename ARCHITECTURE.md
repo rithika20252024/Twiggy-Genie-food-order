@@ -299,7 +299,7 @@ Groups expire after six hours. Every member is authenticated, every item is chec
 
 ## 9. Streaming chat and tool trace
 
-`POST /api/chat/stream` computes the deterministic agent result, then emits:
+`POST /api/chat/stream` asks Gemini for a structured intent plan, executes that plan through the guarded MCP boundary, then emits:
 
 ```text
 event: tool
@@ -346,7 +346,7 @@ The project deliberately keeps the evaluator deterministic so a reviewer can rep
 
 ## 13. Design tradeoffs and non-goals
 
-- The planner is deterministic rather than a paid LLM. The MCP and commerce boundaries are model-independent.
+- Gemini handles language understanding; the MCP and commerce boundaries remain model-independent and authoritative.
 - Payments are not implemented; this challenge evaluates safe ordering state, not payment capture.
 - Group ordering is implemented as a shared-link basket; payment splitting and separate per-person payment capture are not implemented.
 - Weather suggestions are not implemented because there is no weather provider or API key in the public project.

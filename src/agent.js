@@ -24,6 +24,9 @@ function parseRequest(text, profile, contextText = "") {
         : /\b(vegetarian|veg)\b/.test(lower)
           ? "veg"
           : undefined;
+  const dishPhrases = ["paneer fried rice", "chicken fried rice", "schezwan fried rice", "fried rice", "paneer", "chicken", "prawn", "dosa", "pizza", "curry", "dessert"];
+  const detectedDish = dishPhrases.find((phrase) => lower.includes(phrase));
+  const contextDish = dishPhrases.find((phrase) => contextLower.includes(phrase));
   return {
     budget: budgetMatch ? Number(budgetMatch[1] || budgetMatch[2]) : profile.budget,
     budgetExplicit: Boolean(budgetMatch),
@@ -34,7 +37,7 @@ function parseRequest(text, profile, contextText = "") {
     jain: /\bjain\b/.test(lower),
     diet,
     usual: /\b(usual|repeat|same as last|last order|phir se)\b/.test(lower),
-    query: restaurantQuery ? undefined : (["paneer", "chicken", "prawn", "dosa", "pizza", "curry", "dessert"].find((word) => lower.includes(word)) || (/\b(biryani|biriyani|briyani|biriyani)\b/.test(lower) ? "biryani" : undefined) || ["paneer", "chicken", "prawn", "dosa", "pizza", "curry", "dessert"].find((word) => contextLower.includes(word)) || (/\b(biryani|biriyani|briyani|biriyani)\b/.test(contextLower) ? "biryani" : undefined)),
+    query: restaurantQuery ? undefined : (detectedDish || (/\b(biryani|biriyani|briyani|biriyani)\b/.test(lower) ? "biryani" : undefined) || contextDish || (/\b(biryani|biriyani|briyani|biriyani)\b/.test(contextLower) ? "biryani" : undefined)),
     cuisine: ["chinese", "south indian", "north indian", "street food", "healthy", "desserts"].find((word) => lower.includes(word)) || ["chinese", "south indian", "north indian", "street food", "healthy", "desserts"].find((word) => contextLower.includes(word)),
     restaurantQuery,
     alternatives: /\b(other options?|different options?|something else|another option|different restaurant|no other option)\b/.test(lower),
@@ -53,7 +56,7 @@ function formatCart(cart) {
   return `Cart preview — ${lines.join(", ")}. Total ${money(cart.total)}.`;
 }
 
-export function runGenie(user, text, conversation = []) {
+export function runGenie(user, text, conversation = [], requestOverride = null) {
   const trace = [];
   let activeUser = user;
   const tool = (name, args) => {
@@ -97,7 +100,7 @@ export function runGenie(user, text, conversation = []) {
   }
 
   const priorUserText = [...conversation].reverse().find((entry) => entry.message)?.message || "";
-  const request = parseRequest(text, user.profile, priorUserText);
+  const request = requestOverride || parseRequest(text, user.profile, priorUserText);
   if (request.ambiguous) {
     return { reply: "What would you like today — a cuisine or dish, your budget, or a delivery-time limit?", trace, cart: tool("view_cart", {}) };
   }
@@ -110,6 +113,15 @@ export function runGenie(user, text, conversation = []) {
   if (!requestAllowed) {
     return {
       reply: `Your saved profile is ${user.profile.diet === "nonveg" ? "non-vegetarian" : user.profile.diet}. I won’t relax that safety setting to add ${request.diet === "nonveg" ? "non-vegetarian" : request.diet} food. Update your profile or ask for a safe ${user.profile.diet === "jain" ? "Jain" : user.profile.diet === "veg" ? "vegetarian" : "eggetarian"} option.`,
+      trace,
+      cart: tool("view_cart", {})
+    };
+  }
+
+  const avoidsDairy = (user.profile.allergens || []).some((allergen) => /dairy|milk|casein|lactose/i.test(allergen));
+  if (request.query?.includes("paneer") && avoidsDairy) {
+    return {
+      reply: "Paneer is made from dairy, and your saved profile avoids dairy. I won’t add paneer fried rice or another paneer dish. I can look for a dairy-free fried rice instead, or you can update your allergy profile first.",
       trace,
       cart: tool("view_cart", {})
     };

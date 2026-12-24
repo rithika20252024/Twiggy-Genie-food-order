@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createEvalUser, createUser, issueToken, state, userForToken, verifyPassword } from "./store.js";
 import { addToCart, cancelOrder, clearCart, getMenu, listOrders, placeOrder, previewOrder, searchRestaurants, setCartQuantity, trackOrder, viewCart } from "./commerce.js";
 import { handleMcpMessage, sessionId } from "./mcp.js";
-import { runGenie } from "./agent.js";
+import { runGenieWithLLM } from "./llm.js";
 import { addGroupItem, createGroup, groupForUser, importGroupToCart, joinGroup } from "./groups.js";
 import { DIETS } from "./guardrails.js";
 import { groupByPersistedId, persistGroup, persistUserState, userByPersistedEmail, userForPersistedToken } from "./persistence.js";
@@ -181,14 +181,14 @@ async function route(req, res) {
     }
     if (path === "/api/chat/stream" && method === "POST") {
       const body = await readBody(req);
-      const result = runGenie(user, String(body.message || ""), Array.isArray(body.conversation) ? body.conversation : []);
+      const result = await runGenieWithLLM(user, String(body.message || ""), Array.isArray(body.conversation) ? body.conversation : []);
       await persistUserState(user);
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache", connection: "keep-alive" });
       for (const row of result.trace || []) if (row.type === "tool_start") sse(res, "tool", row);
       sse(res, "result", result);
       return res.end();
     }
-    if (path === "/api/chat" && method === "POST") { const body = await readBody(req); const result = runGenie(user, String(body.message || ""), Array.isArray(body.conversation) ? body.conversation : []); await persistUserState(user); return json(res, 200, result); }
+    if (path === "/api/chat" && method === "POST") { const body = await readBody(req); const result = await runGenieWithLLM(user, String(body.message || ""), Array.isArray(body.conversation) ? body.conversation : []); await persistUserState(user); return json(res, 200, result); }
     const trackMatch = path.match(/^\/api\/orders\/([^/]+)$/);
     if (trackMatch && method === "GET") return json(res, 200, trackOrder(user, trackMatch[1]));
     const cancelMatch = path.match(/^\/api\/orders\/([^/]+)\/cancel$/);
