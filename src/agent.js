@@ -5,21 +5,23 @@ function money(value) { return `₹${Number(value).toLocaleString("en-IN")}`; }
 
 function parseRequest(text, profile) {
   const lower = text.toLowerCase();
-  const budgetMatch = lower.match(/(?:under|below|within|budget(?: of)?|₹|rs\.?)\s*(\d{2,5})/i);
-  const etaMatch = lower.match(/(?:in|within|under)\s+(\d{1,3})\s*(?:minutes?|mins?)/i);
+  const budgetMatch = lower.match(/(?:under|below|within|budget(?: of)?|₹|rs\.?)\s*(\d{2,5})|(\d{2,5})\s*(?:ke andar|tak)/i);
+  const etaMatch = lower.match(/(?:in|within|under|mein)\s+(\d{1,3})\s*(?:minutes?|mins?|min|minute)|(?:(\d{1,3})\s*(?:minutes?|mins?|min|minute)\s*mein)/i);
   const quantityMatch = lower.match(/(?:for|make it|x)\s*(\d{1,2})|(?:order|add)\s+(\d{1,2})\b/i);
   const allergens = [...(profile.allergens || [])];
   for (const allergen of ["peanut", "dairy", "gluten", "shellfish", "tree_nut", "soy", "egg"]) {
     if (lower.includes(`no ${allergen.replace("_", " ")}`) || lower.includes(`without ${allergen.replace("_", " ")}`)) allergens.push(allergen);
   }
+  if (/bina\s+(moongfali|mungfali|peanut)|peanut nahi/.test(lower)) allergens.push("peanut");
   return {
-    budget: budgetMatch ? Number(budgetMatch[1]) : profile.budget,
+    budget: budgetMatch ? Number(budgetMatch[1] || budgetMatch[2]) : profile.budget,
     budgetExplicit: Boolean(budgetMatch),
-    eta: etaMatch ? Number(etaMatch[1]) : undefined,
+    eta: etaMatch ? Number(etaMatch[1] || etaMatch[2]) : undefined,
     quantity: quantityMatch ? Number(quantityMatch[1] || quantityMatch[2]) : 1,
-    spicy: /spicy|hot|fiery/.test(lower),
-    lessSpicy: /less spicy|mild|not spicy/.test(lower),
+    spicy: /spicy|hot|fiery|teekha|teekhi|mirchi|tez/.test(lower),
+    lessSpicy: /less spicy|mild|not spicy|kam teekha|kam mirchi|halka/.test(lower),
     jain: /\bjain\b/.test(lower),
+    usual: /\b(usual|repeat|same as last|last order|phir se)\b/.test(lower),
     query: ["paneer", "chicken", "prawn", "dosa", "pizza", "biryani", "curry", "dessert"].find((word) => lower.includes(word)),
     cuisine: ["chinese", "south indian", "north indian", "street food", "healthy", "desserts"].find((word) => lower.includes(word)),
     allergens: [...new Set(allergens)],
@@ -108,6 +110,7 @@ export function runGenie(user, text, conversation = []) {
     cuisine: request.cuisine,
     max_price: Math.max(1, request.budget - (request.budgetExplicit ? 39 : 0)),
     max_eta_minutes: request.eta,
+    prefer_usual: request.usual,
     limit: 10
   });
   const allDishes = search.restaurants.flatMap((entry) => entry.dishes.map((dish) => ({ dish, restaurant: entry.restaurant })));
@@ -115,7 +118,7 @@ export function runGenie(user, text, conversation = []) {
     .filter(({ restaurant }) => restaurant.is_open)
     .filter(({ dish }) => request.spicy ? dish.spice_level >= 3 : true)
     .filter(({ dish }) => request.lessSpicy ? dish.spice_level <= 2 : true)
-    .sort((a, b) => (request.spicy ? b.dish.spice_level - a.dish.spice_level : b.dish.rating - a.dish.rating) || a.dish.price - b.dish.price);
+    .sort((a, b) => (request.usual ? Number(search.applied_filters.usual_dish_ids?.includes(b.dish.id)) - Number(search.applied_filters.usual_dish_ids?.includes(a.dish.id)) : 0) || (request.spicy ? b.dish.spice_level - a.dish.spice_level : b.dish.rating - a.dish.rating) || a.dish.price - b.dish.price);
   const choice = ranked[0];
   if (!choice) {
     return { reply: "I couldn't find a safe match with those constraints. Would you like to relax the budget or delivery time?", trace, cart: currentCart };
@@ -133,5 +136,6 @@ export function runGenie(user, text, conversation = []) {
   if (preview.requires_reconfirmation) {
     return { reply: `${formatCart(cart)} This is above ₹2,000, so I need you to explicitly confirm the higher amount before I can prepare a final confirmation.`, trace, cart, confirmation_id: preview.confirmation_id, order_preview: preview };
   }
-  return { reply: `I found ${choice.dish.name} from ${choice.restaurant.name}. ${formatCart(cart)} Say “yes” to place it.`, trace, cart, confirmation_id: preview.confirmation_id, order_preview: preview };
+  const sourceMessage = request.usual && search.applied_filters.usual_found ? `I found your usual, ${choice.dish.name} from ${choice.restaurant.name}.` : `I found ${choice.dish.name} from ${choice.restaurant.name}.`;
+  return { reply: `${sourceMessage} ${formatCart(cart)} Say “yes” to place it.`, trace, cart, confirmation_id: preview.confirmation_id, order_preview: preview };
 }

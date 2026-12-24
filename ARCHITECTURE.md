@@ -23,9 +23,9 @@ browser / Claude / Cursor / MCP Inspector
 
 `mcp.js` is the protocol adapter. It owns JSON-RPC envelopes and typed tool definitions, but delegates every tool call to `commerce.js`. This prevents the web agent and external MCP clients from getting different business rules.
 
-`/api/chat/stream` wraps the same synchronous agent result in Server-Sent Events. Tool-start events are emitted before the final result event, which lets the web shell render a readable trace without creating a second business-logic path.
+`/api/chat/stream` wraps the same synchronous agent result in Server-Sent Events. Tool-start events are emitted before the final result event, which lets the web shell render a readable trace without creating a second business-logic path. `/api/orders/:id/stream` emits status changes from the simulator until `DELIVERED` or `CANCELLED`, and the web shell adds those events to the conversation.
 
-`commerce.js` is the source of truth for search, delivery ETA, menus, carts, previews, placement, lifecycle simulation, tracking, and cancellation. It revalidates safety-sensitive state at every mutation boundary.
+`commerce.js` is the source of truth for search, delivery ETA, menus, carts, previews, placement, lifecycle simulation, tracking, cancellation, and past-order preference ranking. It revalidates safety-sensitive state at every mutation boundary.
 
 `guardrails.js` contains pure diet/allergen functions and normalizes common aliases such as `groundnut → peanut`, `milk → dairy`, and `prawn → shellfish`.
 
@@ -37,4 +37,4 @@ browser / Claude / Cursor / MCP Inspector
 
 ## Deliberate non-goals
 
-The demo does not pretend to have a paid model, payment gateway, or durable database. Those are clear seams for production work. The challenge-critical properties—per-user isolation, MCP interoperability, typed tools, confirmation semantics, catalogue injection resistance, and repeatable evals—are implemented without depending on a model's compliance.
+The demo does not pretend to have a paid model or payment gateway. Neon provides durable application state, while the seeded catalogue remains a checked-in dataset. The challenge-critical properties—per-user isolation, MCP interoperability, typed tools, confirmation semantics, catalogue injection resistance, and repeatable evals—are implemented without depending on a model's compliance.

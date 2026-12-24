@@ -23,6 +23,15 @@ function sse(res, event, payload) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
 }
 
+function mcpOriginAllowed(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim();
+  const expectedOrigin = `${forwardedProto}://${req.headers.host}`;
+  const configured = String(process.env.MCP_ALLOWED_ORIGINS || "").split(",").map((value) => value.trim()).filter(Boolean);
+  return origin === expectedOrigin || configured.includes(origin) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let value = "";
@@ -59,6 +68,8 @@ async function route(req, res) {
   const method = req.method;
 
   if (method === "OPTIONS") { res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type,mcp-session-id", "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS" }); return res.end(); }
+  if ((path === "/mcp" || path === "/api/mcp") && !mcpOriginAllowed(req)) return json(res, 403, { error: "Origin is not allowed for the MCP endpoint." });
+  if ((path === "/mcp" || path === "/api/mcp") && req.headers.origin) res.setHeader("access-control-allow-origin", req.headers.origin);
   if (path === "/health" || path === "/api/health") return json(res, 200, { ok: true, service: "twiggy-genie", dataset: { restaurants: 120, dishes: 3000 } });
   if (method === "GET" && !path.startsWith("/api/") && path !== "/mcp") {
     const requested = path === "/" ? "/index.html" : path;
@@ -103,6 +114,10 @@ async function route(req, res) {
       return json(res, 200, result, headers);
     } catch (error) { return json(res, 400, { jsonrpc: "2.0", error: { code: -32700, message: error.message } }); }
   }
+  if ((path === "/mcp" || path === "/api/mcp") && method === "GET") {
+    const user = await authenticated(req, res); if (!user) return;
+    return json(res, 405, { error: "This MCP server does not open unsolicited SSE streams. Send JSON-RPC messages with POST." }, { allow: "POST, OPTIONS" });
+  }
 
   const user = await authenticated(req, res); if (!user) return;
   try {
@@ -119,6 +134,31 @@ async function route(req, res) {
     if (path === "/api/orders" && method === "GET") return json(res, 200, { orders: listOrders(user) });
     if (path === "/api/orders/preview" && method === "POST") { const body = await readBody(req); const result = previewOrder(user, body); await persistUserState(user); return json(res, 200, result); }
     if (path === "/api/orders" && method === "POST") { const body = await readBody(req); const result = placeOrder(user, body.confirmation_id); await persistUserState(user); return json(res, 201, result); }
+    const orderStreamMatch = path.match(/^\/api\/orders\/([^/]+)\/stream$/);
+    if (orderStreamMatch && method === "GET") {
+      const orderId = orderStreamMatch[1];
+      res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache", connection: "keep-alive" });
+      let lastStatus;
+      let finished = false;
+      const finish = () => { if (finished) return; finished = true; clearInterval(timer); if (!res.writableEnded) res.end(); };
+      const emitStatus = () => {
+        try {
+          const order = trackOrder(user, orderId);
+          if (order.status !== lastStatus) {
+            lastStatus = order.status;
+            sse(res, "status", order);
+          }
+          if (["DELIVERED", "CANCELLED"].includes(order.status)) finish();
+        } catch (error) {
+          sse(res, "error", { message: error.message });
+          finish();
+        }
+      };
+      const timer = setInterval(emitStatus, 1000);
+      req.on("close", finish);
+      emitStatus();
+      return;
+    }
     if (path === "/api/chat/stream" && method === "POST") {
       const body = await readBody(req);
       const result = runGenie(user, String(body.message || ""), Array.isArray(body.conversation) ? body.conversation : []);

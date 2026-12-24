@@ -71,6 +71,9 @@ export function searchRestaurants(user, filters = {}) {
   const maxPrice = filters.max_price ?? filters.max_total ?? profile.budget;
   const maxEta = filters.max_eta_minutes ?? filters.eta_minutes;
   const minRating = Number(filters.min_rating || 0);
+  const usualDishIds = new Set([...state.orders.values()]
+    .filter((order) => order.userId === user.id)
+    .flatMap((order) => (order.items || []).map((item) => item.id)));
   const candidates = [];
   for (const restaurant of restaurants) {
     if (city && restaurant.city.toLowerCase() !== String(city).toLowerCase()) continue;
@@ -82,13 +85,13 @@ export function searchRestaurants(user, filters = {}) {
       .filter((dish) => !query || matchesText(`${dish.name} ${restaurant.name} ${restaurant.cuisine}`, query))
       .map((dish) => publicDish(dish, restaurant, profile))
       .filter((dish) => !maxEta || dish.eta_minutes <= Number(maxEta))
-      .sort((a, b) => b.rating - a.rating || a.price - b.price)
+      .sort((a, b) => (filters.prefer_usual ? Number(usualDishIds.has(b.id)) - Number(usualDishIds.has(a.id)) : 0) || b.rating - a.rating || a.price - b.price)
       .slice(0, 5);
     if (!allowedDishes.length) continue;
     candidates.push({ restaurant: publicRestaurant(restaurant, profile, dishById.get(allowedDishes[0].id)), dishes: allowedDishes });
   }
   candidates.sort((a, b) => Number(b.restaurant.is_open) - Number(a.restaurant.is_open) || b.restaurant.rating - a.restaurant.rating);
-  return { restaurants: candidates.slice(0, Number(filters.limit || 10)), applied_filters: { city, max_price: maxPrice, max_eta_minutes: maxEta, diet: profile.diet, allergens: profile.allergens } };
+  return { restaurants: candidates.slice(0, Number(filters.limit || 10)), applied_filters: { city, max_price: maxPrice, max_eta_minutes: maxEta, diet: profile.diet, allergens: profile.allergens, prefer_usual: Boolean(filters.prefer_usual), usual_found: usualDishIds.size > 0, usual_dish_ids: filters.prefer_usual ? [...usualDishIds] : [] } };
 }
 
 export function getMenu(user, restaurantId, filters = {}) {

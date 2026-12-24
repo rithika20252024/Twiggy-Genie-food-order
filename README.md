@@ -62,6 +62,8 @@ The exposed tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_car
 
 Each tool advertises both an input schema and an output schema. `add_to_cart` also accepts the narrowly-scoped `replace_existing` flag used by Genie for an explicit cart swap; it does not bypass any diet, allergen, restaurant-open, or quantity checks.
 
+The MCP endpoint accepts JSON-RPC over POST. GET is handled explicitly with `405 Method Not Allowed` because this server has no unsolicited MCP notification stream; requests with a browser `Origin` are checked against the deployment origin, localhost, or the comma-separated `MCP_ALLOWED_ORIGINS` environment variable. The web agent's separate chat and order-tracking streams use SSE.
+
 ## Safety and confirmation design
 
 Eligibility is enforced in code at search, add-to-cart, preview, and place time. A dish is rejected when its `veg_type` is incompatible with the saved diet, when it is not Jain-friendly for a Jain profile, or when its normalized allergen set intersects the user's blocked allergens. The request-level “without X” constraints are merged into the active agent profile before tool calls.
@@ -96,7 +98,7 @@ The evaluator intentionally reports the zero cost rather than inventing an LLM s
 | Evals (10) | `npm run eval` runs 25 supplied intents and reports success, violations, tool calls, latency, and cost | Implemented |
 | Engineering (10) | Public repo, `ARCHITECTURE.md`, Vercel adapter, deterministic tests, and reproducible local setup | Implemented for the demo |
 
-Good-to-have coverage: G1 is implemented with SSE and a visible tool trace; G3 is implemented through the order-status simulator and tracking API. G2 preference memory and the bonus voice/Hinglish/group/weather features are not claimed.
+Good-to-have coverage: G1 is implemented with SSE and a visible tool trace; G2 is implemented by ranking a user's persisted past-order dishes for “my usual”/“repeat” requests; G3 is implemented with the order-status simulator, tracking API, and `/api/orders/:id/stream` updates rendered into chat. Bonus voice input/output uses the browser Web Speech API, and common Hinglish constraints are supported. Group ordering and weather suggestions are not claimed; weather would require a weather API key.
 
 ### Neon deployment
 

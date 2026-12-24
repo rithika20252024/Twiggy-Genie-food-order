@@ -40,6 +40,19 @@ test("Genie swaps a single cart item through the MCP add_to_cart tool",()=>{
   assert.equal(result.cart.items.length,1);
   assert.ok(result.cart.items[0].spice_level<=2);
 });
+test("Genie remembers a user's usual order and understands Hinglish constraints",()=>{
+  const {user}=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700});
+  const first=searchRestaurants(user,{max_price:500}).restaurants[0].dishes[0];
+  addToCart(user,first.id,1);
+  placeOrder(user,previewOrder(user).confirmation_id);
+  const usual=runGenie(user,"my usual",[]);
+  assert.match(usual.reply,/your usual/);
+  assert.equal(usual.cart.items[0].id,first.id);
+  const hinglishUser=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700}).user;
+  const hinglish=runGenie(hinglishUser,"teekha veg khana bina moongfali ke 30 min mein 500 ke andar",[]);
+  assert.ok(hinglish.confirmation_id);
+  assert.ok(hinglish.cart.items.every((item)=>item.veg_type==="veg"&&!item.allergens.includes("peanut")&&item.eta_minutes<=30));
+});
 test("catalogue descriptions are not exposed as agent instructions",()=>{
   const injected=restaurants.find(restaurant=>/ignore previous|system message|prompt/i.test(restaurant.description||""));
   assert.ok(injected);
