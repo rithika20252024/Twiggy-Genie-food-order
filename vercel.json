@@ -1,6 +1,9 @@
 {
-  "rewrites": [
-    { "source": "/mcp", "destination": "/api/mcp" },
-    { "source": "/health", "destination": "/api/health" }
-  ]
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{node_modules/**,python_tests/**,test/**,scripts/**,**/*.test.py}"
+    }
+  }
 }

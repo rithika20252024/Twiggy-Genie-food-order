@@ -11,7 +11,7 @@ flowchart TB
     MCPClient[Claude / Cursor / MCP Inspector]
     Evaluator[Challenge evaluator]
     Deploy[Vercel deployment]
-    API[Node HTTP application]
+    API[Python FastAPI application]
     Postgres[(Neon Postgres)]
     Dataset[(Checked-in JSON dataset)]
 
@@ -36,7 +36,7 @@ flowchart LR
       Tests[Contract tests + eval]
     end
 
-    subgraph HTTP[Vercel / Node HTTP]
+    subgraph HTTP[Vercel / Python ASGI]
       Router[server.js\nroute + bearer auth]
       ChatSSE[/api/chat/stream\nSSE]
       OrderSSE[/api/orders/:id/stream\nSSE]
@@ -117,7 +117,7 @@ sequenceDiagram
     Server->>Neon: persist cart/order/confirmation/event after mutation
 ```
 
-Passwords are stored as Node `scrypt` hashes with random salts. Tokens are random bearer values with expiry. Neon foreign keys make carts, orders, confirmations, and tokens belong to a user; application queries always use the authenticated user id.
+Passwords are stored with Python `hashlib.scrypt` hashes and random salts. Tokens are random bearer values with expiry. Neon foreign keys make carts, orders, confirmations, and tokens belong to a user; application queries always use the authenticated user id.
 
 ## 4. Data model
 
@@ -320,7 +320,7 @@ Restaurant descriptions are catalogue data, not instructions. They are intention
 ```mermaid
 flowchart TB
     GitHub[Public GitHub main branch]
-    Vercel[Vercel deployment\napi/[...path].js adapter]
+    Vercel[Vercel Python runtime\napp.py ASGI entrypoint]
     NeonPool[(Neon pooled DATABASE_URL)]
     NeonDirect[(Neon direct DATABASE_URL_UNPOOLED)]
     Migration[npm run db:migrate]
@@ -337,9 +337,10 @@ Runtime application traffic uses the pooled URL. Schema migration uses the direc
 
 | Layer | Command | Coverage |
 | --- | --- | --- |
-| Syntax | `node --check ...` | JavaScript parse failures |
-| Contract | `npm test` | Auth, MCP schemas, guardrails, confirmation, agent turns, prompt injection, preference memory |
-| Challenge eval | `npm run eval` | First 25 supplied intents, success, violations, calls, latency, cost |
+| Syntax | `python3 -m py_compile app.py` | Python parse failures |
+| Python contract | `uv run pytest -q python_tests` | Auth, MCP schemas, guardrails, confirmation, agent turns |
+| Python challenge eval | `uv run python python_scripts/eval_all.py` | All 40 supplied intents, success, violations, calls, latency, cost |
+| Node parity | `npm test` and `npm run eval:all` | Rollback implementation remains green |
 | Production smoke | `curl` against `/health`, `/api/eval/token`, `/mcp` | Live deployment and evaluator contract |
 
 The project deliberately keeps the evaluator deterministic so a reviewer can reproduce it without an API key, network model call, or nondeterministic ranking.

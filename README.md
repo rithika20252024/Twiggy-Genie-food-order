@@ -8,6 +8,8 @@ Twiggy Genie is a safety-first food-ordering agent built for the Twiggy MCP chal
 
 Genie uses Gemini as its production intent planner. It converts natural language, typos, Hinglish, compound dishes, and multi-turn context into a typed plan, then passes that plan through the same MCP commerce functions used by external clients. Diet, allergen, budget, restaurant-open, cart ownership, and confirmation rules remain enforced in code rather than delegated to a model prompt.
 
+This `python-full-migration` branch is the FastAPI replacement of the original Node implementation. Rollback tag: `pre-python-migration-4b6383b`. The stable `main` branch remains available until this migration is deliberately promoted.
+
 ## Live deployment
 
 - Web app: <https://overview-in-2026-india-s-food.vercel.app/>
@@ -25,10 +27,10 @@ flowchart LR
     Client[Claude / Cursor / MCP Inspector]
     Eval[Evaluator or curl]
     Vercel[Vercel HTTP entrypoint]
-    Server[src/server.js\nAuth + API routing]
-    Agent[src/agent.js + llm.js\nGemini plan + safe executor]
-    MCP[src/mcp.js\nJSON-RPC + typed tools]
-    Commerce[src/commerce.js\nSingle commerce core]
+    Server[app.py\nFastAPI + auth + API routing]
+    Agent[Python planner + safe executor\nGemini Interactions]
+    MCP[Python MCP adapter\nJSON-RPC + typed tools]
+    Commerce[Python commerce core\nETA + carts + orders]
     Guard[guardrails.js\nDiet + allergen checks]
     Store[store.js\nSeeded catalogue + cache]
     Neon[(Neon Postgres)]
@@ -47,7 +49,7 @@ flowchart LR
     Server <-->|hydrate + persist| Neon
 ```
 
-The key design decision is the shared `commerce.js` boundary: Genie cannot take a shortcut that an MCP client is not allowed to take, and an MCP client receives the same safety checks as the web UI.
+The key design decision is the shared Python commerce boundary: Genie cannot take a shortcut that an MCP client is not allowed to take, and an MCP client receives the same safety checks as the web UI.
 
 ## Feature and rubric status
 
@@ -58,7 +60,7 @@ The key design decision is the shared `commerce.js` boundary: Genie cannot take 
 | MCP server · 20 | Authenticated `/mcp`, JSON-RPC Streamable HTTP POST flow, typed input/output schemas, confirmation enforcement, required tools | Implemented |
 | Agent quality · 20 | Natural-language constraints, clarifying question, quantity edits, swaps, alternative suggestions, cart preview, explicit `yes` gate | Implemented |
 | Guardrails · 15 | Checks at search, cart, preview, and placement; allergen/diet isolation; ₹2,000 reconfirmation; catalogue text treated as untrusted | Implemented |
-| Evals · 10 | `npm run eval` runs 25 supplied intents and reports success, violations, calls, latency, and cost | Implemented |
+| Evals · 10 | Python eval runs all 40 supplied intents; the original Node eval remains available for parity | Implemented |
 | Engineering · 10 | Public GitHub repo, Vercel deployment, Neon persistence, README, architecture, tests, reproducible scripts | Implemented |
 | Bonus · +30 | Voice/Hinglish/time suggestions and shared-link group ordering; preference memory and live tracking are also present as G1–G3 | Partial bonus |
 
@@ -79,21 +81,22 @@ Restaurant descriptions are deliberately not passed to the agent as instructions
 
 ## Run locally
 
-Requirements: Node.js 20 or later.
+Requirements: Python 3.11+ for the migrated app. Node.js 20+ remains useful for rollback parity.
 
 ```bash
-npm install
-npm start
+uv sync
+uv run uvicorn app:app --reload --port 8787
 # open http://localhost:8787
 ```
 
 Run the complete local verification suite:
 
 ```bash
-npm test
-npm run eval
-npm run eval:all
+uv run pytest -q python_tests
+uv run python python_scripts/eval_all.py
 ```
+
+The preserved Node implementation can still be verified with `npm install`, `npm test`, `npm run eval`, and `npm run eval:all`.
 
 `npm run eval` runs the first 25 challenge intents required by the brief. `npm run eval:all` runs all 40 intents from `data/intents.json` with the same diet, allergen, budget, confirmation, refusal, clarification, high-value, and prompt-injection checks.
 
@@ -106,6 +109,14 @@ all supplied intents:  40/40 successful
 constraint violations: 0
 average tool calls:    3
 estimated model cost:  $0 (offline deterministic eval)
+
+Python migration result:
+
+```text
+python contract tests: 5/5 passed
+python intents:        40/40 successful
+constraint violations: 0
+```
 ```
 
 The evaluator intentionally uses the safe local executor so results are reproducible without a network model call. Production chat uses Gemini when `GOOGLE_GENERATIVE_AI_API_KEY` is configured; if the model is temporarily unavailable, the server records an explicit fallback marker and keeps the same guarded executor.
@@ -298,19 +309,16 @@ The schema is idempotent and is also bootstrapped on the first persisted request
 ## Repository map
 
 ```text
-src/server.js       HTTP routing, auth, JSON APIs, SSE, static files
-src/agent.js        deterministic Genie planner and conversation policy
-src/mcp.js          JSON-RPC adapter and typed MCP tool definitions
-src/commerce.js     search, ETA, menus, carts, confirmation, orders, simulator
-src/guardrails.js   diet, Jain, allergen, and profile normalization
-src/store.js        seeded dataset and process cache
-src/persistence.js  Neon hydration and transactional user-state snapshots
+app.py              FastAPI routes, auth, commerce, MCP, Gemini planner, SSE
+python_tests/       Python contract tests
+python_scripts/     Python all-intents evaluator
+src/                rollback Node implementation retained for comparison
 public/index.html   orange signed-out and signed-in UI shells
 public/app.js       streaming chat, trace, cart, history, tracking, voice UX
 public/styles.css   responsive Twiggy styling
 db/schema.sql       Neon tables and indexes
-scripts/eval.js     first 25 supplied intents and metrics
-test/contract.test.js safety, MCP, agent, and auth regression tests
+scripts/             original Node parity evaluators
+test/                original Node regression tests
 ARCHITECTURE.md     detailed diagrams and boundary decisions
 ```
 

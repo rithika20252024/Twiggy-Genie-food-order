@@ -1,5 +1,8 @@
 .vercel
 node_modules
+.venv
+__pycache__
+.pytest_cache
 .env
 .env.local
 .env.*.local
