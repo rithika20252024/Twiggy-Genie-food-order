@@ -105,6 +105,25 @@ export async function userByPersistedEmail(email) {
   return row ? hydrateUser(userFromRow(row)) : null;
 }
 
+export async function groupByPersistedId(groupId) {
+  if (!persistenceEnabled || !groupId) return null;
+  await ensureDatabase();
+  const result = await pool.query("SELECT payload FROM twiggy_groups WHERE id = $1", [groupId]);
+  const group = result.rows[0]?.payload || null;
+  if (group) state.groups.set(group.id, group);
+  return group;
+}
+
+export async function persistGroup(group) {
+  if (!persistenceEnabled || !group) return;
+  await ensureDatabase();
+  await pool.query(`
+    INSERT INTO twiggy_groups (id, owner_user_id, payload, created_at, updated_at)
+    VALUES ($1, $2, $3::jsonb, $4, $5)
+    ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at
+  `, [group.id, group.ownerId, JSON.stringify(group), group.createdAt, group.updatedAt]);
+}
+
 export async function persistUserState(user, token) {
   if (!persistenceEnabled || !user) return;
   await ensureDatabase();

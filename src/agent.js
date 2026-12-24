@@ -145,6 +145,9 @@ export function runGenie(user, text, conversation = []) {
     prefer_usual: request.usual,
     limit: 50
   });
+  if (request.usual && !search.applied_filters.usual_found) {
+    return { reply: "I don’t have a past order to remember yet. Place one order first, then I can bring back your usual safely.", trace, cart: currentCart };
+  }
   const allDishes = search.restaurants.flatMap((entry) => entry.dishes.map((dish) => ({ dish, restaurant: entry.restaurant })));
   const latestOrder = [...state.orders.values()]
     .filter((order) => order.userId === user.id)
@@ -171,6 +174,9 @@ export function runGenie(user, text, conversation = []) {
   }
   if (currentCart.items.length && currentCart.items[0].restaurant_id !== choice.dish.restaurant_id) {
     return { reply: `Your cart is from another restaurant. Should I keep it, or clear it and switch to ${choice.restaurant.name}?`, trace, cart: currentCart };
+  }
+  if (currentCart.items.length && !isCartEdit && !request.restaurantQuery && !request.usual && !request.alternatives) {
+    return { reply: `You already have ${currentCart.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")} in your cart. Should I keep it, or clear it and start this new craving from ${choice.restaurant.name}?`, trace, cart: currentCart };
   }
   let cart;
   try {

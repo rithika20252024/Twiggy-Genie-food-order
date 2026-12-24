@@ -48,6 +48,7 @@ flowchart LR
       Agent[agent.js\nrequest parser + policy]
       Adapter[mcp.js\nMCP schemas + callTool]
       Commerce[commerce.js\nsource of truth]
+      Groups[groups.js\nshared basket service]
       Safety[guardrails.js\nprofile + dish eligibility]
       Store[store.js\ncache + dataset maps]
     end
@@ -73,6 +74,9 @@ flowchart LR
     Agent --> Commerce
     Commerce --> Safety
     Commerce --> Store
+    Router --> Groups
+    Groups --> Safety
+    Groups --> Store
     Router --> Persistence
     Persistence <--> Neon
 ```
@@ -85,6 +89,7 @@ flowchart LR
 | `agent.js` | Natural-language parsing, clarifying questions, multi-turn policy, tool sequence | Final safety authority |
 | `mcp.js` | JSON-RPC envelopes and typed schemas | A second commerce implementation |
 | `commerce.js` | Search, ETA, menu, cart, preview, placement, tracking, cancellation | HTTP or UI rendering |
+| `groups.js` | Shared-link group membership, same-restaurant basket, safe item additions, import-to-cart | Final order placement |
 | `guardrails.js` | Diet/allergen/profile normalization and pure eligibility checks | Cart persistence |
 | `store.js` | Dataset maps and fast process cache | Durable storage |
 | `persistence.js` | Neon hydration and user-state snapshots | Catalogue business rules |
@@ -123,6 +128,7 @@ erDiagram
     TWIGGY_USERS ||--o{ TWIGGY_CONFIRMATIONS : creates
     TWIGGY_USERS ||--o{ TWIGGY_ORDERS : places
     TWIGGY_USERS ||--o{ TWIGGY_EVENTS : generates
+    TWIGGY_USERS ||--o{ TWIGGY_GROUPS : owns
 
     TWIGGY_USERS {
       text id PK
@@ -164,6 +170,13 @@ erDiagram
       text event_type
       jsonb payload
       timestamptz occurred_at
+    }
+    TWIGGY_GROUPS {
+      text id PK
+      text owner_user_id FK
+      jsonb payload
+      timestamptz created_at
+      timestamptz updated_at
     }
 ```
 
@@ -255,7 +268,36 @@ stateDiagram-v2
 
 `GET /api/orders/:id/stream` emits a status event whenever the simulator changes state. The web app appends `Live tracking: ...` messages to the chat and updates the order-status panel. `track_order` exposes the same current status to MCP clients.
 
-## 8. Streaming chat and tool trace
+The signed-in UI also renders a self-contained delivery map card. It uses the simulator's current status to move a delivery marker between the restaurant and the user's address, shows the current ETA/status label, and timestamps each status update. It intentionally does not depend on a third-party map key; the route is a product-style visualization of the same simulator state.
+
+## 8. Shared-link group ordering
+
+```mermaid
+sequenceDiagram
+    participant Owner
+    participant Genie
+    participant API
+    participant Neon
+    participant Friend
+
+    Owner->>API: POST /api/groups
+    API->>Neon: persist group + owner member
+    API-->>Owner: share_url
+    Owner-->>Friend: send shared link
+    Friend->>API: sign in, POST /api/groups/:id/join
+    API->>Neon: persist member
+    Owner->>API: POST /api/groups/:id/items
+    Friend->>API: POST /api/groups/:id/items
+    API->>API: validate diet, allergen, open restaurant, same restaurant
+    API->>Neon: persist shared basket
+    Owner->>API: POST /api/groups/:id/import
+    API-->>Owner: normal personal cart
+    Owner->>Genie: preview and confirm as usual
+```
+
+Groups expire after six hours. Every member is authenticated, every item is checked against that member's own profile, and a group basket is restricted to one open restaurant. Importing the shared basket copies it into a normal user cart; the existing preview and confirmation boundary still controls placement.
+
+## 9. Streaming chat and tool trace
 
 `POST /api/chat/stream` computes the deterministic agent result, then emits:
 
@@ -269,11 +311,11 @@ data: { ...reply, cart, trace, confirmation... }
 
 The browser renders every tool-start row in the Live tool trace panel before rendering the final assistant bubble. This makes search, cart, and preview decisions inspectable during a walkthrough.
 
-## 9. Prompt-injection boundary
+## 10. Prompt-injection boundary
 
 Restaurant descriptions are catalogue data, not instructions. They are intentionally excluded from `publicRestaurant()` and are not used for tool selection. Search and menu outputs contain only structured restaurant and dish fields needed for ordering. The injection regression test confirms that phrases such as “ignore previous instructions” do not cross into the agent-facing result.
 
-## 10. Deployment topology
+## 11. Deployment topology
 
 ```mermaid
 flowchart TB
@@ -291,7 +333,7 @@ flowchart TB
 
 Runtime application traffic uses the pooled URL. Schema migration uses the direct/unpooled URL. `db/schema.sql` uses `CREATE TABLE IF NOT EXISTS` and indexes, so repeat deployment or migration is safe.
 
-## 11. Testing strategy
+## 12. Testing strategy
 
 | Layer | Command | Coverage |
 | --- | --- | --- |
@@ -302,10 +344,10 @@ Runtime application traffic uses the pooled URL. Schema migration uses the direc
 
 The project deliberately keeps the evaluator deterministic so a reviewer can reproduce it without an API key, network model call, or nondeterministic ranking.
 
-## 12. Design tradeoffs and non-goals
+## 13. Design tradeoffs and non-goals
 
 - The planner is deterministic rather than a paid LLM. The MCP and commerce boundaries are model-independent.
 - Payments are not implemented; this challenge evaluates safe ordering state, not payment capture.
-- Group orders are not implemented.
+- Group ordering is implemented as a shared-link basket; payment splitting and separate per-person payment capture are not implemented.
 - Weather suggestions are not implemented because there is no weather provider or API key in the public project.
 - Voice depends on browser Web Speech support and microphone permission. Embedded app browsers commonly reject speech recognition; the UI exposes the reason and keeps typed ordering available.

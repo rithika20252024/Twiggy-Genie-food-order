@@ -8,8 +8,9 @@ import { createEvalUser, createUser, issueToken, state, userForToken, verifyPass
 import { addToCart, cancelOrder, clearCart, getMenu, listOrders, placeOrder, previewOrder, searchRestaurants, setCartQuantity, trackOrder, viewCart } from "./commerce.js";
 import { handleMcpMessage, sessionId } from "./mcp.js";
 import { runGenie } from "./agent.js";
+import { addGroupItem, createGroup, groupForUser, importGroupToCart, joinGroup } from "./groups.js";
 import { DIETS } from "./guardrails.js";
-import { persistUserState, userByPersistedEmail, userForPersistedToken } from "./persistence.js";
+import { groupByPersistedId, persistGroup, persistUserState, userByPersistedEmail, userForPersistedToken } from "./persistence.js";
 
 const PORT = Number(process.env.PORT || 8787);
 const PUBLIC_DIR = pathUtil.join(pathUtil.dirname(pathUtil.dirname(fileURLToPath(import.meta.url))), "public");
@@ -60,6 +61,15 @@ function validateProfile(profile = {}) {
   if (profile.diet && !DIETS.has(profile.diet)) throw new Error("diet must be veg, jain, eggetarian or nonveg");
   if (!profile.city) throw new Error("city is required");
   return profile;
+}
+
+function groupShareUrl(req, groupId) {
+  const protocol = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim();
+  return `${protocol}://${req.headers.host || "localhost:8787"}/?group=${encodeURIComponent(groupId)}`;
+}
+
+async function ensureGroupLoaded(groupId) {
+  return state.groups.get(groupId) || await groupByPersistedId(groupId);
 }
 
 async function route(req, res) {
@@ -123,6 +133,16 @@ async function route(req, res) {
   try {
     if (path === "/api/profile" && method === "GET") return json(res, 200, { id: user.id, name: user.name, email: user.email, profile: user.profile });
     if (path === "/api/profile" && method === "PATCH") { const body = await readBody(req); validateProfile({ ...user.profile, ...body }); user.profile = { ...user.profile, ...body }; await persistUserState(user); return json(res, 200, { profile: user.profile }); }
+    if (path === "/api/groups" && method === "POST") { const group = createGroup(user); await persistGroup(state.groups.get(group.id)); return json(res, 201, { ...group, share_url: groupShareUrl(req, group.id) }); }
+    const groupMatch = path.match(/^\/api\/groups\/([^/]+)(?:\/(join|items|import))?$/);
+    if (groupMatch) {
+      const groupId = decodeURIComponent(groupMatch[1]);
+      if (!(await ensureGroupLoaded(groupId))) return json(res, 404, { error: "Group order not found or expired." });
+      if (groupMatch[2] === "join" && method === "POST") { const group = joinGroup(user, groupId); await persistGroup(state.groups.get(groupId)); return json(res, 200, { ...group, share_url: groupShareUrl(req, groupId) }); }
+      if (groupMatch[2] === "items" && method === "POST") { const body = await readBody(req); const group = addGroupItem(user, groupId, body.dish_id, body.quantity ?? 1); await persistGroup(state.groups.get(groupId)); return json(res, 200, { ...group, share_url: groupShareUrl(req, groupId) }); }
+      if (groupMatch[2] === "import" && method === "POST") { const cart = importGroupToCart(user, groupId); await persistUserState(user); return json(res, 200, cart); }
+      if (!groupMatch[2] && method === "GET") { const group = groupForUser(user, groupId); return json(res, 200, { ...group, share_url: groupShareUrl(req, groupId) }); }
+    }
     if (path === "/api/restaurants/search" && method === "GET") return json(res, 200, searchRestaurants(user, Object.fromEntries(url.searchParams.entries())));
     const menuMatch = path.match(/^\/api\/restaurants\/([^/]+)\/menu$/);
     if (menuMatch && method === "GET") return json(res, 200, getMenu(user, menuMatch[1], Object.fromEntries(url.searchParams.entries())));

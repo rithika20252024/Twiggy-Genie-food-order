@@ -25,6 +25,7 @@ export const state = {
   carts: new Map(),
   confirmations: new Map(),
   orders: new Map(),
+  groups: new Map(),
   events: []
 };
 

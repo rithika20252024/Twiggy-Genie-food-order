@@ -48,3 +48,12 @@ CREATE TABLE IF NOT EXISTS twiggy_events (
   occurred_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS twiggy_events_user_id_idx ON twiggy_events(user_id);
+
+CREATE TABLE IF NOT EXISTS twiggy_groups (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES twiggy_users(id) ON DELETE CASCADE,
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS twiggy_groups_owner_user_id_idx ON twiggy_groups(owner_user_id);
