@@ -127,8 +127,9 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 
 ## Test access
 
-- Browser: open the deployment and use **Continue with demo profile**. No shared password is stored in the repository.
-- New account: use **Create account** in the UI with any test email and password, then provide city, diet, allergens, address, and budget.
+- Browser demo login: open the deployment and click **Continue with demo profile**. This creates a fresh isolated session without requiring an email or password.
+- Disposable manual test login: choose **Create account** and use `reviewer@example.test` with password `Twiggy-Demo-2026!`, then provide city, diet, allergens, address, and budget. This is a recipe for creating a local/review account, not a shared production credential.
+- Returning test login: after creating that account, choose **Sign in** and use the same email and password. Do not use this example password for a real account.
 - Automated evaluator: create an isolated bearer token with `POST /api/eval/token` using the command below. The returned token is valid for `/mcp` and the JSON APIs.
 
 ## AI usage log
