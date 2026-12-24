@@ -7,7 +7,25 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <main class="shell">
+  <main id="auth-screen" class="auth-screen">
+    <section class="auth-card">
+      <div class="brand auth-brand"><span class="mark">✦</span><span>Twiggy</span><em>Genie</em></div>
+      <p class="eyebrow">SAFE FOOD ORDERING</p>
+      <h1 id="auth-title">Welcome back</h1>
+      <p id="auth-subtitle" class="auth-subtitle">Sign in to continue ordering with your saved profile.</p>
+      <div class="auth-tabs"><button id="login-tab" class="auth-tab active" type="button">Sign in</button><button id="signup-tab" class="auth-tab" type="button">Create account</button></div>
+      <form id="auth-form" class="auth-form">
+        <label id="name-field" class="hidden">Name<input id="auth-name" autocomplete="name" /></label>
+        <label>Email<input id="auth-email" type="email" autocomplete="email" required /></label>
+        <label>Password<input id="auth-password" type="password" autocomplete="current-password" minlength="6" required /></label>
+        <div id="profile-fields" class="profile-fields hidden"><label>City<select id="auth-city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Pune</option><option>Chennai</option></select></label><label>Diet<select id="auth-diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label><label>Allergens<input id="auth-allergens" placeholder="peanut, dairy" /></label><label>Default budget<input id="auth-budget" type="number" min="1" value="500" /></label></div>
+        <p id="auth-error" class="auth-error"></p>
+        <button id="auth-submit" class="auth-submit">Sign in</button>
+      </form>
+      <button id="demo-button" class="demo-button" type="button">Continue with demo profile</button>
+    </section>
+  </main>
+  <main id="app-shell" class="shell hidden">
     <header class="topbar"><div class="brand"><span class="mark">✦</span><span>Twiggy</span><em>Genie</em></div><span class="secure">● Safe ordering mode</span></header>
     <section class="layout">
       <div class="chat-card">
