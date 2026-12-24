@@ -2,6 +2,22 @@
 
 This document explains the production topology, trust boundaries, data model, order flow, and safety design behind Twiggy Genie.
 
+## Contents
+
+1. [System context](#1-system-context)
+2. [Runtime component diagram](#2-runtime-component-diagram)
+3. [Authentication and persistence flow](#3-authentication-and-persistence-flow)
+4. [Data model](#4-data-model)
+5. [Ordering sequence and safety gates](#5-ordering-sequence-and-safety-gates)
+6. [Search and delivery ETA](#6-search-and-delivery-eta)
+7. [Order simulator and live tracking](#7-order-simulator-and-live-tracking)
+8. [Shared-link group ordering](#8-shared-link-group-ordering)
+9. [Streaming chat and tool trace](#9-streaming-chat-and-tool-trace)
+10. [Prompt-injection boundary](#10-prompt-injection-boundary)
+11. [Deployment topology](#11-deployment-topology)
+12. [Testing strategy](#12-testing-strategy)
+13. [Design tradeoffs and non-goals](#13-design-tradeoffs-and-non-goals)
+
 ## 1. System context
 
 ```mermaid
@@ -30,32 +46,32 @@ There is one application process and one commerce core. The web UI is not a sepa
 
 ```mermaid
 flowchart LR
-    subgraph Clients
-      UI[public/index.html + app.js]
-      External[External MCP client]
-      Tests[Contract tests + eval]
+    subgraph Clients[Clients]
+      UI["public/index.html + app.js"]
+      External["External MCP client"]
+      Tests["Contract tests + eval"]
     end
 
-    subgraph HTTP[Vercel / Python ASGI]
-      Router[app.py\nFastAPI + bearer auth]
-      ChatSSE[/api/chat/stream\nSSE]
-      OrderSSE[/api/orders/:id/stream\nSSE]
-      McpHTTP[/mcp\nJSON-RPC POST]
-      API[/api/*\ncommerce JSON]
+    subgraph HTTP["Vercel / Python ASGI"]
+      Router["app.py<br/>FastAPI + bearer auth"]
+      ChatSSE["/api/chat/stream<br/>SSE"]
+      OrderSSE["/api/orders/:id/stream<br/>SSE"]
+      McpHTTP["/mcp<br/>JSON-RPC POST"]
+      API["/api/*<br/>commerce JSON"]
     end
 
-    subgraph Core[Shared business core]
-      Agent[app.py\nGemini planner + policy]
-      Adapter[app.py\nMCP schemas + call_tool]
-      Commerce[app.py\nsource of truth]
-      Groups[app.py\nshared basket service]
-      Safety[app.py\nprofile + dish eligibility]
-      Store[app.py\ncache + dataset maps]
+    subgraph Core["Shared business core"]
+      Agent["app.py<br/>Gemini planner + policy"]
+      Adapter["app.py<br/>MCP schemas + call_tool"]
+      Commerce["app.py<br/>source of truth"]
+      Groups["app.py<br/>shared basket service"]
+      Safety["app.py<br/>profile + dish eligibility"]
+      Store["app.py<br/>cache + dataset maps"]
     end
 
-    subgraph Durable[Durable state]
-      Persistence[Neon persistence helpers\ninside app.py]
-      Neon[(Neon Postgres)]
+    subgraph Durable["Durable state"]
+      Persistence["Neon persistence helpers<br/>inside app.py"]
+      Neon[("Neon Postgres")]
     end
 
     UI --> ChatSSE
@@ -320,7 +336,7 @@ Restaurant descriptions are catalogue data, not instructions. They are intention
 ```mermaid
 flowchart TB
     GitHub[Public GitHub main branch]
-    Vercel[Vercel Python runtime\napp.py ASGI entrypoint]
+    Vercel["Vercel Python runtime<br/>app.py ASGI entrypoint"]
     NeonPool[(Neon pooled DATABASE_URL)]
     NeonDirect[(Neon direct DATABASE_URL_UNPOOLED)]
     Migration[uv run python python_scripts/db_migrate.py]
