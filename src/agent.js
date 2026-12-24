@@ -34,7 +34,8 @@ function parseRequest(text, profile) {
     usual: /\b(usual|repeat|same as last|last order|phir se)\b/.test(lower),
     query: ["paneer", "chicken", "prawn", "dosa", "pizza", "biryani", "curry", "dessert"].find((word) => lower.includes(word)),
     cuisine: ["chinese", "south indian", "north indian", "street food", "healthy", "desserts"].find((word) => lower.includes(word)),
-    restaurantQuery: lower.match(/(?:switch|change|move)\s+to\s+(.+?)(?:\?|$)/i)?.[1]?.trim(),
+    restaurantQuery: lower.match(/(?:switch|change|move)\s+to\s+(.+?)(?:\?|$)/i)?.[1]?.trim() || lower.match(/(?:usual|repeat|same as last)\s+(?:from|at)\s+(.+?)(?:\?|$)/i)?.[1]?.trim(),
+    alternatives: /\b(other options?|different options?|something else|another option|different restaurant|no other option)\b/.test(lower),
     allergens: [...new Set(allergens)],
     ambiguous: /^(something nice|anything|whatever|surprise me|something good)\s*[.!?]*$/i.test(text.trim())
   };
@@ -155,6 +156,15 @@ export function runGenie(user, text, conversation = []) {
     .filter(({ dish }) => request.spicy ? dish.spice_level >= 3 : true)
     .filter(({ dish }) => request.lessSpicy ? dish.spice_level <= 2 : true)
     .sort((a, b) => ((!request.usual && !request.restaurantQuery && avoidRestaurantId) ? Number(a.dish.restaurant_id === avoidRestaurantId) - Number(b.dish.restaurant_id === avoidRestaurantId) : 0) || (request.usual ? Number(search.applied_filters.usual_dish_ids?.includes(b.dish.id)) - Number(search.applied_filters.usual_dish_ids?.includes(a.dish.id)) : 0) || (request.spicy ? b.dish.spice_level - a.dish.spice_level : b.dish.rating - a.dish.rating) || a.dish.price - b.dish.price);
+  if (request.alternatives) {
+    const currentRestaurantId = currentCart.restaurant?.id;
+    const alternatives = ranked.filter(({ dish }) => dish.restaurant_id !== currentRestaurantId)
+      .filter(({ dish }, index, list) => list.findIndex((entry) => entry.dish.restaurant_id === dish.restaurant_id) === index)
+      .slice(0, 3);
+    if (!alternatives.length) return { reply: "I couldn't find another safe restaurant with those constraints. Your current cart is unchanged.", trace, cart: currentCart };
+    const choices = alternatives.map(({ dish, restaurant }) => `${dish.name} from ${restaurant.name} (${money(dish.price)}, ${dish.eta_minutes} min ETA)`).join("; ");
+    return { reply: `Here are other safe options: ${choices}. Tell me which dish or restaurant you want, and I’ll prepare a fresh cart preview.`, trace, cart: currentCart, alternatives: alternatives.map(({ dish, restaurant }) => ({ dish, restaurant })) };
+  }
   const choice = ranked[0];
   if (!choice) {
     return { reply: "I couldn't find a safe match with those constraints. Would you like to relax the budget or delivery time?", trace, cart: currentCart };

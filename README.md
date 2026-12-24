@@ -98,7 +98,7 @@ The evaluator intentionally reports the zero cost rather than inventing an LLM s
 | Evals (10) | `npm run eval` runs 25 supplied intents and reports success, violations, tool calls, latency, and cost | Implemented |
 | Engineering (10) | Public repo, `ARCHITECTURE.md`, Vercel adapter, deterministic tests, and reproducible local setup | Implemented for the demo |
 
-Good-to-have coverage: G1 is implemented with SSE and a visible tool trace; G2 is implemented by ranking a user's persisted past-order dishes for “my usual”/“repeat” requests; G3 is implemented with the order-status simulator, tracking API, and `/api/orders/:id/stream` updates rendered into chat. Bonus voice input/output uses the browser Web Speech API, common Hinglish constraints are supported, and the signed-in shell includes time-of-day suggestions. Genie also avoids repeating the most recently used restaurant when alternatives exist. Group ordering and weather suggestions are not claimed; weather would require a weather API key.
+Good-to-have coverage: G1 is implemented with SSE and a visible tool trace; G2 is implemented by ranking a user's persisted past-order dishes for “my usual”/“repeat” requests, including “my usual from <restaurant>”, and showing recent orders in the signed-in shell; G3 is implemented with the order-status simulator, tracking API, and `/api/orders/:id/stream` updates rendered into chat. Bonus voice input/output uses browser Web Speech API, common Hinglish constraints are supported, and the signed-in shell includes time-of-day suggestions. Genie also avoids repeating the most recently used restaurant when alternatives exist. Group ordering and weather suggestions are not claimed; weather would require a weather API key.
 
 ### Neon deployment
 

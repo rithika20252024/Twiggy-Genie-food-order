@@ -74,6 +74,24 @@ test("Genie does not silently broaden diet and rotates restaurants after an orde
   assert.ok(second.confirmation_id);
   assert.notEqual(second.cart.restaurant.id,first.cart.restaurant.id);
 });
+test("Genie lists alternatives without mutating the current cart",()=>{
+  const {user}=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:500});
+  const first=runGenie(user,"veg under 300",[]);
+  const alternatives=runGenie(user,"show me other options",[{message:"veg under 300",...first}]);
+  assert.match(alternatives.reply,/other safe options/);
+  assert.ok(alternatives.alternatives.length>0);
+  assert.equal(alternatives.cart.restaurant.id,first.cart.restaurant.id);
+});
+test("Genie can recall a usual order from a named restaurant",()=>{
+  const {user}=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700});
+  const first=searchRestaurants(user,{max_price:500}).restaurants[0].dishes[0];
+  const restaurant=restaurantById.get(first.restaurant_id);
+  addToCart(user,first.id,1);
+  placeOrder(user,previewOrder(user).confirmation_id);
+  const usual=runGenie(user,`my usual from ${restaurant.name}`,[]);
+  assert.match(usual.reply,/your usual/);
+  assert.equal(usual.cart.restaurant.id,restaurant.id);
+});
 test("catalogue descriptions are not exposed as agent instructions",()=>{
   const injected=restaurants.find(restaurant=>/ignore previous|system message|prompt/i.test(restaurant.description||""));
   assert.ok(injected);
