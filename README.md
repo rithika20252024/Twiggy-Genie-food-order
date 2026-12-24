@@ -8,16 +8,25 @@ Twiggy Genie is a safety-first food-ordering agent built for the Twiggy MCP chal
 
 Genie uses Gemini as its production intent planner. It converts natural language, typos, Hinglish, compound dishes, and multi-turn context into a typed plan, then passes that plan through the same MCP commerce functions used by external clients. Diet, allergen, budget, restaurant-open, cart ownership, and confirmation rules remain enforced in code rather than delegated to a model prompt.
 
-This `python-full-migration` branch is the FastAPI replacement of the original Node implementation. Rollback tag: `pre-python-migration-4b6383b`. The stable `main` branch remains available until this migration is deliberately promoted.
+The stable `main` branch now runs the FastAPI Python implementation. The original Node implementation is preserved at rollback tag `pre-python-migration-4b6383b`.
 
 ## Live deployment
 
 - Web app: <https://overview-in-2026-india-s-food.vercel.app/>
 - MCP endpoint: <https://overview-in-2026-india-s-food.vercel.app/mcp>
-- Health check: <https://overview-in-2026-india-s-food.vercel.app/health>
+- Health check: <https://overview-in-2026-india-s-food.vercel.app/health> (`service: twiggy-genie-python`)
 - Public repository: <https://github.com/rithika20252024/Twiggy-Genie-food-order>
 
 The deployment is backed by Neon Postgres. Vercel's serverless instances use Neon for users, tokens, carts, confirmations, orders, and audit events, so a new instance does not lose user state.
+
+Production verification completed after the Python promotion:
+
+```text
+health service:       twiggy-genie-python
+MCP tools:            8 typed tools
+natural language:     "i want mysor masala" → Mysore Masala Dosa
+safe preference:       breakfast under ₹250 → cart preview, no direct placement
+```
 
 ## Architecture at a glance
 
@@ -31,8 +40,8 @@ flowchart LR
     Agent[Python planner + safe executor\nGemini Interactions]
     MCP[Python MCP adapter\nJSON-RPC + typed tools]
     Commerce[Python commerce core\nETA + carts + orders]
-    Guard[guardrails.js\nDiet + allergen checks]
-    Store[store.js\nSeeded catalogue + cache]
+    Guard[app.py\nDiet + allergen checks]
+    Store[app.py\nSeeded catalogue + cache]
     Neon[(Neon Postgres)]
 
     Browser -->|SSE chat + REST| Vercel
@@ -60,7 +69,7 @@ The key design decision is the shared Python commerce boundary: Genie cannot tak
 | MCP server · 20 | Authenticated `/mcp`, JSON-RPC Streamable HTTP POST flow, typed input/output schemas, confirmation enforcement, required tools | Implemented |
 | Agent quality · 20 | Natural-language constraints, clarifying question, quantity edits, swaps, alternative suggestions, cart preview, explicit `yes` gate | Implemented |
 | Guardrails · 15 | Checks at search, cart, preview, and placement; allergen/diet isolation; ₹2,000 reconfirmation; catalogue text treated as untrusted | Implemented |
-| Evals · 10 | Python eval runs all 40 supplied intents; the original Node eval remains available for parity | Implemented |
+| Evals · 10 | `uv run python python_scripts/eval_all.py` runs all 40 supplied intents and reports success, violations, calls, latency, and cost | Implemented |
 | Engineering · 10 | Public GitHub repo, Vercel deployment, Neon persistence, README, architecture, tests, reproducible scripts | Implemented |
 | Bonus · +30 | Voice/Hinglish/time suggestions and shared-link group ordering; preference memory and live tracking are also present as G1–G3 | Partial bonus |
 
@@ -81,7 +90,7 @@ Restaurant descriptions are deliberately not passed to the agent as instructions
 
 ## Run locally
 
-Requirements: Python 3.11+ for the migrated app. Node.js 20+ remains useful for rollback parity.
+Requirements: Python 3.11+ and `uv` for the deployed app.
 
 ```bash
 uv sync
@@ -96,27 +105,15 @@ uv run pytest -q python_tests
 uv run python python_scripts/eval_all.py
 ```
 
-The preserved Node implementation is available at the rollback tag `pre-python-migration-4b6383b`; checkout that tag to run its original `npm install`, `npm test`, `npm run eval`, and `npm run eval:all` commands.
-
-`npm run eval` runs the first 25 challenge intents required by the brief. `npm run eval:all` runs all 40 intents from `data/intents.json` with the same diet, allergen, budget, confirmation, refusal, clarification, high-value, and prompt-injection checks.
+The original Node implementation is available at the rollback tag `pre-python-migration-4b6383b` if a comparison or emergency rollback is needed.
 
 The current verified result is:
-
-```text
-contract tests:        25/25 passed
-eval intents:          25/25 successful
-all supplied intents:  40/40 successful
-constraint violations: 0
-average tool calls:    3
-estimated model cost:  $0 (offline deterministic eval)
-
-Python migration result:
 
 ```text
 python contract tests: 5/5 passed
 python intents:        40/40 successful
 constraint violations: 0
-```
+estimated model cost:  $0 (offline deterministic eval)
 ```
 
 The evaluator intentionally uses the safe local executor so results are reproducible without a network model call. Production chat uses Gemini when `GOOGLE_GENERATIVE_AI_API_KEY` is configured; if the model is temporarily unavailable, the server records an explicit fallback marker and keeps the same guarded executor.
@@ -142,7 +139,7 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 | 2026-12-24 | Production verification | Gemini Interactions | Verified `transport: interactions` on the live chat response | Model cannot create confirmations or place orders directly |
 | 2026-12-25 | Regression/evals | Deterministic executor | Ran all 40 supplied intents without paid model calls for reproducibility | Same diet, allergen, budget, confirmation, and injection checks |
 
-The model is used for language understanding only. Catalogue data is untrusted, and ordering authority remains in `commerce.js`, `guardrails.js`, and the server-owned confirmation flow.
+The model is used for language understanding only. Catalogue data is untrusted, and ordering authority remains in the Python commerce/guardrail functions and the server-owned confirmation flow.
 
 ## Required evaluator token contract
 
@@ -289,7 +286,7 @@ Safety is enforced at multiple boundaries:
 
 ## Persistence and deployment
 
-The application uses Neon Postgres when `DATABASE_URL` is set. The process-local maps in `src/store.js` are a cache used by commerce functions; `src/persistence.js` hydrates authenticated users and writes their state back to Neon.
+The application uses Neon Postgres when `DATABASE_URL` is set. The process-local maps in `app.py` are a cache used by commerce functions; the Neon helpers hydrate authenticated users and write their state back to Neon.
 
 Required Vercel variables:
 
@@ -301,7 +298,7 @@ DATABASE_URL_UNPOOLED    direct Neon URL for migrations
 Migration command:
 
 ```bash
-DATABASE_URL_UNPOOLED="postgresql://..." npm run db:migrate
+DATABASE_URL="postgresql://..." uv run python python_scripts/db_migrate.py
 ```
 
 The schema is idempotent and is also bootstrapped on the first persisted request. Never commit database URLs, API keys, or `.env` files. `.env*` files are ignored by Git.

@@ -37,7 +37,7 @@ flowchart LR
     end
 
     subgraph HTTP[Vercel / Python ASGI]
-      Router[server.js\nroute + bearer auth]
+      Router[app.py\nFastAPI + bearer auth]
       ChatSSE[/api/chat/stream\nSSE]
       OrderSSE[/api/orders/:id/stream\nSSE]
       McpHTTP[/mcp\nJSON-RPC POST]
@@ -45,16 +45,16 @@ flowchart LR
     end
 
     subgraph Core[Shared business core]
-      Agent[agent.js\nrequest parser + policy]
-      Adapter[mcp.js\nMCP schemas + callTool]
-      Commerce[commerce.js\nsource of truth]
-      Groups[groups.js\nshared basket service]
-      Safety[guardrails.js\nprofile + dish eligibility]
-      Store[store.js\ncache + dataset maps]
+      Agent[app.py\nGemini planner + policy]
+      Adapter[app.py\nMCP schemas + call_tool]
+      Commerce[app.py\nsource of truth]
+      Groups[app.py\nshared basket service]
+      Safety[app.py\nprofile + dish eligibility]
+      Store[app.py\ncache + dataset maps]
     end
 
     subgraph Durable[Durable state]
-      Persistence[persistence.js]
+      Persistence[Neon persistence helpers\ninside app.py]
       Neon[(Neon Postgres)]
     end
 
@@ -85,14 +85,14 @@ flowchart LR
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
-| `server.js` | HTTP routing, bearer extraction, signup/login, SSE, static assets | Dish eligibility or order decisions |
-| `agent.js` | Natural-language parsing, clarifying questions, multi-turn policy, tool sequence | Final safety authority |
-| `mcp.js` | JSON-RPC envelopes and typed schemas | A second commerce implementation |
-| `commerce.js` | Search, ETA, menu, cart, preview, placement, tracking, cancellation | HTTP or UI rendering |
-| `groups.js` | Shared-link group membership, same-restaurant basket, safe item additions, import-to-cart | Final order placement |
-| `guardrails.js` | Diet/allergen/profile normalization and pure eligibility checks | Cart persistence |
-| `store.js` | Dataset maps and fast process cache | Durable storage |
-| `persistence.js` | Neon hydration and user-state snapshots | Catalogue business rules |
+| `app.py` routing | HTTP routing, bearer extraction, signup/login, SSE, static assets | Dish eligibility or order decisions |
+| `run_genie` | Natural-language parsing, clarifying questions, multi-turn policy, tool sequence | Final safety authority |
+| `mcp_message` | JSON-RPC envelopes and typed schemas | A second commerce implementation |
+| Commerce functions | Search, ETA, menu, cart, preview, placement, tracking, cancellation | HTTP or UI rendering |
+| Group functions | Shared-link group membership, same-restaurant basket, safe item additions, import-to-cart | Final order placement |
+| Guardrail functions | Diet/allergen/profile normalization and pure eligibility checks | Cart persistence |
+| In-memory state | Dataset maps and fast process cache | Durable storage |
+| Neon helpers | User hydration and state snapshots | Catalogue business rules |
 | `public/app.js` | Chat stream, cart, trace, history, voice UX, tracking rendering | Authorization decisions |
 
 ## 3. Authentication and persistence flow
@@ -323,7 +323,7 @@ flowchart TB
     Vercel[Vercel Python runtime\napp.py ASGI entrypoint]
     NeonPool[(Neon pooled DATABASE_URL)]
     NeonDirect[(Neon direct DATABASE_URL_UNPOOLED)]
-    Migration[npm run db:migrate]
+    Migration[uv run python python_scripts/db_migrate.py]
 
     GitHub -->|automatic deployment| Vercel
     Vercel -->|runtime queries| NeonPool
@@ -340,7 +340,6 @@ Runtime application traffic uses the pooled URL. Schema migration uses the direc
 | Syntax | `python3 -m py_compile app.py` | Python parse failures |
 | Python contract | `uv run pytest -q python_tests` | Auth, MCP schemas, guardrails, confirmation, agent turns |
 | Python challenge eval | `uv run python python_scripts/eval_all.py` | All 40 supplied intents, success, violations, calls, latency, cost |
-| Node parity | `npm test` and `npm run eval:all` | Rollback implementation remains green |
 | Production smoke | `curl` against `/health`, `/api/eval/token`, `/mcp` | Live deployment and evaluator contract |
 
 The project deliberately keeps the evaluator deterministic so a reviewer can reproduce it without an API key, network model call, or nondeterministic ranking.
