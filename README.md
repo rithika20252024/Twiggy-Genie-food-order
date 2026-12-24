@@ -100,8 +100,9 @@ npm run eval:all
 The current verified result is:
 
 ```text
-contract tests:        21/21 passed
+contract tests:        23/23 passed
 eval intents:          25/25 successful
+all supplied intents:  40/40 successful
 constraint violations: 0
 average tool calls:    3
 estimated model cost:  $0 (offline deterministic eval)
@@ -115,6 +116,22 @@ For production model planning, configure:
 GOOGLE_GENERATIVE_AI_API_KEY=your-key
 GEMINI_MODEL=gemini-3.5-flash-lite
 ```
+
+## Test access
+
+- Browser: open the deployment and use **Continue with demo profile**. No shared password is stored in the repository.
+- New account: use **Create account** in the UI with any test email and password, then provide city, diet, allergens, address, and budget.
+- Automated evaluator: create an isolated bearer token with `POST /api/eval/token` using the command below. The returned token is valid for `/mcp` and the JSON APIs.
+
+## AI usage log
+
+| Date | Component | Provider/model | Usage | Safety boundary |
+| --- | --- | --- | --- | --- |
+| 2026-12-24 | Genie planner | Gemini Interactions / `gemini-3.5-flash-lite` | Converts natural language, typos, Hinglish, compound dishes, budget, ETA, diet, and allergen constraints into structured JSON | Server validates every plan through the commerce/MCP guardrails |
+| 2026-12-24 | Production verification | Gemini Interactions | Verified `transport: interactions` on the live chat response | Model cannot create confirmations or place orders directly |
+| 2026-12-25 | Regression/evals | Deterministic executor | Ran all 40 supplied intents without paid model calls for reproducibility | Same diet, allergen, budget, confirmation, and injection checks |
+
+The model is used for language understanding only. Catalogue data is untrusted, and ordering authority remains in `commerce.js`, `guardrails.js`, and the server-owned confirmation flow.
 
 ## Required evaluator token contract
 
