@@ -100,7 +100,7 @@ npm run eval:all
 The current verified result is:
 
 ```text
-contract tests:        23/23 passed
+contract tests:        25/25 passed
 eval intents:          25/25 successful
 all supplied intents:  40/40 successful
 constraint violations: 0

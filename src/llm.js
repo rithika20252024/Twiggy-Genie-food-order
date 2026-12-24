@@ -1,4 +1,5 @@
 import { runGenie } from "./agent.js";
+import { dishes } from "./store.js";
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -14,16 +15,45 @@ function numberOrUndefined(value) {
   return Number.isFinite(number) ? number : undefined;
 }
 
-const GENERIC_QUERIES = new Set(["meal", "food", "dish", "something", "anything", "light meal", "healthy meal", "something light", "something healthy"]);
+const GENERIC_QUERIES = new Set(["meal", "food", "dish", "something", "anything", "light meal", "healthy meal", "something light", "something healthy", "breakfast", "lunch", "dinner"]);
+const TOKEN_FIXES = new Map([
+  ["briyani", "biryani"],
+  ["biriyani", "biryani"],
+  ["mysor", "mysore"],
+  ["mysoree", "mysore"],
+  ["chikn", "chicken"]
+]);
+const QUERY_STOP_WORDS = new Set([
+  "a", "an", "the", "i", "me", "my", "we", "want", "need", "please", "order", "get", "find", "give", "show", "for", "from", "to", "with", "and", "or", "in", "on", "at", "under", "below", "within", "budget", "of", "rs", "rupees", "₹", "minutes", "minute", "mins", "min", "mein", "ke", "andar", "tak", "veg", "vegetarian", "nonveg", "nonvegetarian", "jain", "eggetarian", "spicy", "hot", "fiery", "teekha", "teekhi", "mild", "healthy", "light", "meal", "something", "food", "dish", "breakfast", "lunch", "dinner", "quick", "fast", "arrives", "arrive", "delivery", "deliver", "no", "without", "bina", "nahi", "not", "under", "less", "more"
+]);
+const CATALOG_TOKENS = new Set(dishes.flatMap((dish) => String(dish.name).toLowerCase().match(/[a-z0-9]+/g) || []).map((token) => TOKEN_FIXES.get(token) || token));
+
+function correctedTokens(value) {
+  return String(value || "").toLowerCase().match(/[a-z0-9]+/g)?.map((token) => TOKEN_FIXES.get(token) || token) || [];
+}
+
+function groundedQuery(userText, modelQuery) {
+  const raw = correctedTokens(userText);
+  if (!raw.length) return undefined;
+  const words = raw.filter((word, index) => {
+    if (QUERY_STOP_WORDS.has(word)) return false;
+    if (QUERY_STOP_WORDS.has(raw[index - 1]) && ["no", "without", "bina", "not"].includes(raw[index - 1])) return false;
+    return CATALOG_TOKENS.has(word);
+  });
+  if (!words.length) return undefined;
+  const candidate = [...new Set(words)].join(" ");
+  const proposed = correctedTokens(modelQuery).filter((word) => !QUERY_STOP_WORDS.has(word) && CATALOG_TOKENS.has(word));
+  // Prefer the user's grounded food phrase over a model-produced partial such as "masala".
+  // This keeps "mysor masala" and "paneer fried rice" intact while dropping "breakfast".
+  if (proposed.length && words.length <= proposed.length && words.every((word) => proposed.includes(word))) return proposed.join(" ");
+  return candidate;
+}
 
 export function normalizePlan(plan = {}, profile = {}, userText = "") {
   let query = typeof plan.query === "string" ? plan.query.trim().toLowerCase() : undefined;
   if (query && GENERIC_QUERIES.has(query)) query = undefined;
   if (query && userText) {
-    const inputWords = new Set(String(userText).toLowerCase().match(/[a-z0-9]+/g) || []);
-    const safeWords = query.split(/\s+/).filter((word) => inputWords.has(word) || ["biryani", "paneer"].includes(word));
-    query = safeWords.length ? safeWords.join(" ") : undefined;
-    if (query && GENERIC_QUERIES.has(query)) query = undefined;
+    query = groundedQuery(userText, query);
   }
   const action = String(plan.action || "search").toLowerCase();
   return {

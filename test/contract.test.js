@@ -143,10 +143,22 @@ test("LLM plans treat light meal as a preference, not an invented dish",()=>{
   assert.ok(result.confirmation_id);
   assert.ok(result.cart.items[0].eta_minutes<=30);
 });
+test("LLM plans ground breakfast and misspelled dish words from the user message",()=>{
+  assert.equal(normalizePlan({query:"breakfast",action:"search",light:false},{budget:500},"breakfast under ₹250 in 30 minutes").query,undefined);
+  assert.equal(normalizePlan({query:"masala",action:"search"},{budget:500},"i want mysor masala").query,"mysore masala");
+  assert.equal(normalizePlan({query:"briyani",action:"search"},{budget:500},"briyani in 40 min").query,"biryani");
+});
 test("Genie does not silently replace an allergen-containing named dish",()=>{
   const {user}=createEvalUser({diet:"veg",allergens:["egg"],city:"Chennai",budget:500});
   const result=runGenie(user,"egg fried rice please",[]);
   assert.match(result.reply,/couldn.?t find|egg fried rice|allerg/i);
+  assert.equal(result.cart.items.length,0);
+});
+test("Genie explains when the requested ingredient is a saved allergen",()=>{
+  const {user}=createEvalUser({diet:"veg",allergens:["peanut"],city:"Bengaluru",budget:500});
+  const plan=normalizePlan({query:"peanut",action:"search"},user.profile,"i want peanut");
+  const result=runGenie(user,"i want peanut",[],plan);
+  assert.match(result.reply,/avoids peanut|allergen profile/i);
   assert.equal(result.cart.items.length,0);
 });
 test("Group ordering shares a safe basket and imports it into a member cart",()=>{

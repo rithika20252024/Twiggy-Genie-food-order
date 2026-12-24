@@ -127,6 +127,16 @@ export function runGenie(user, text, conversation = [], requestOverride = null) 
       cart: tool("view_cart", {})
     };
   }
+  const requestedBlockedAllergen = (user.profile.allergens || [])
+    .map((allergen) => String(allergen).toLowerCase().replace(/_/g, " "))
+    .find((allergen) => request.query && request.query.includes(allergen));
+  if (requestedBlockedAllergen) {
+    return {
+      reply: `Your saved profile avoids ${requestedBlockedAllergen}. I won’t add a dish containing it. Ask for a safe alternative, or update your allergen profile first.`,
+      trace,
+      cart: tool("view_cart", {})
+    };
+  }
 
   // Conversational edits operate on the existing cart, but still go through the same validated tool.
   let currentCart = tool("view_cart", {});
