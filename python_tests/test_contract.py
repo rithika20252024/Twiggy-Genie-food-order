@@ -86,6 +86,9 @@ def test_menu_request_lists_safe_choices_before_adding():
     menu = run_genie(user, f"show me the menu of {restaurant['name']}", [])
     assert "get_menu" in [row["name"] for row in menu["trace"] if row["type"] == "tool_start"]
     assert menu["options"]
-    chosen = run_genie(user, "option 1", [{"message": "show menu", **menu}])
+    assert len(menu["options"]) >= 4
+    chosen = run_genie(user, "4", [{"message": "show menu", **menu}])
     assert "add_to_cart" in [row["name"] for row in chosen["trace"] if row["type"] == "tool_start"]
+    assert chosen["cart"]["items"][0]["quantity"] == 1
+    assert chosen["cart"]["items"][0]["restaurant_name"] == restaurant["name"]
 

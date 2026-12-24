@@ -186,7 +186,7 @@ def view_cart(user: dict[str, Any]) -> dict[str, Any]:
         dish = dish_by_id[item["dishId"]]
         restaurant = restaurant_by_id[dish["restaurant_id"]]
         public = public_dish(dish, restaurant, user["profile"])
-        public.update(quantity=item["quantity"], line_total=item["quantity"] * dish["price"])
+        public.update(quantity=item["quantity"], line_total=item["quantity"] * dish["price"], restaurant_name=restaurant["name"])
         items.append(public)
     subtotal = sum(item["line_total"] for item in items)
     fee = 39 if items and subtotal <= 499 else 0
@@ -541,7 +541,8 @@ def run_genie(user: dict[str, Any], text: str, conversation: list[dict[str, Any]
         return {"reply": format_options(options, heading), "trace": trace, "cart": current, "options": options}
     dish, restaurant = choice
     if current["items"] and current["items"][0]["restaurant_id"] != dish["restaurant_id"]: return {"reply": f"Your cart is from another restaurant. Should I keep it, or clear it and switch to {restaurant['name']}?", "trace": trace, "cart": current}
-    try: cart = tool("add_to_cart", {"dish_id": dish["id"], "quantity": int(request.get("quantity", 1))})
+    quantity = 1 if selected_option else int(request.get("quantity", 1))
+    try: cart = tool("add_to_cart", {"dish_id": dish["id"], "quantity": quantity})
     except Exception as exc: return {"reply": f"I found a match but could not add it safely: {exc}", "trace": trace, "cart": current}
     preview = tool("preview_order")
     if preview["requires_reconfirmation"]: return {"reply": f"{format_cart(cart)} This is above ₹2,000, so I need you to explicitly confirm the higher amount before I can prepare a final confirmation.", "trace": trace, "cart": cart, "confirmation_id": preview["confirmation_id"], "order_preview": preview}
