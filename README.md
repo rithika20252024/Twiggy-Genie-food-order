@@ -92,7 +92,10 @@ Run the complete local verification suite:
 ```bash
 npm test
 npm run eval
+npm run eval:all
 ```
+
+`npm run eval` runs the first 25 challenge intents required by the brief. `npm run eval:all` runs all 40 intents from `data/intents.json` with the same diet, allergen, budget, confirmation, refusal, clarification, high-value, and prompt-injection checks.
 
 The current verified result is:
 

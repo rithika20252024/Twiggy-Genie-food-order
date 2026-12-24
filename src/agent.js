@@ -24,7 +24,7 @@ function parseRequest(text, profile, contextText = "") {
         : /\b(vegetarian|veg)\b/.test(lower)
           ? "veg"
           : undefined;
-  const dishPhrases = ["paneer fried rice", "chicken fried rice", "schezwan fried rice", "fried rice", "paneer", "chicken", "prawn", "dosa", "pizza", "curry", "dessert"];
+  const dishPhrases = ["paneer fried rice", "chicken fried rice", "egg fried rice", "schezwan fried rice", "fried rice", "paneer", "chicken", "prawn", "dosa", "pizza", "curry", "dessert"];
   const detectedDish = dishPhrases.find((phrase) => lower.includes(phrase));
   const contextDish = dishPhrases.find((phrase) => contextLower.includes(phrase));
   return {

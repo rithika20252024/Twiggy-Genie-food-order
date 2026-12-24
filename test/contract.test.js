@@ -143,6 +143,12 @@ test("LLM plans treat light meal as a preference, not an invented dish",()=>{
   assert.ok(result.confirmation_id);
   assert.ok(result.cart.items[0].eta_minutes<=30);
 });
+test("Genie does not silently replace an allergen-containing named dish",()=>{
+  const {user}=createEvalUser({diet:"veg",allergens:["egg"],city:"Chennai",budget:500});
+  const result=runGenie(user,"egg fried rice please",[]);
+  assert.match(result.reply,/couldn.?t find|egg fried rice|allerg/i);
+  assert.equal(result.cart.items.length,0);
+});
 test("Group ordering shares a safe basket and imports it into a member cart",()=>{
   const owner=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700}).user;
   const member=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700}).user;
