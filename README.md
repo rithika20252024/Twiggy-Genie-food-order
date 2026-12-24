@@ -6,7 +6,7 @@ Twiggy Genie is a safety-first food-ordering agent built for the Twiggy MCP chal
 - the authenticated MCP endpoint at `/mcp`;
 - the JSON commerce APIs used by the web app and evaluator.
 
-Genie prefers OpenAI GPT-4.1 as its production intent planner when `OPENAI_API_KEY` is configured, with Gemini as the fallback provider. It converts natural language, typos, Hinglish, compound dishes, and multi-turn context into a typed plan, then passes that plan through the same MCP commerce functions used by external clients. Diet, allergen, budget, restaurant-open, cart ownership, and confirmation rules remain enforced in code rather than delegated to a model prompt.
+Genie uses Gemini as its production intent planner. It converts natural language, typos, Hinglish, compound dishes, and multi-turn context into a typed plan, then passes that plan through the same MCP commerce functions used by external clients. Diet, allergen, budget, restaurant-open, cart ownership, and confirmation rules remain enforced in code rather than delegated to a model prompt.
 
 ## Live deployment
 
@@ -109,9 +109,6 @@ The evaluator intentionally uses the safe local executor so results are reproduc
 For production model planning, configure:
 
 ```bash
-OPENAI_API_KEY=your-openai-key
-OPENAI_MODEL=gpt-4.1
-# Fallback provider if OpenAI is unavailable
 GOOGLE_GENERATIVE_AI_API_KEY=your-key
 GEMINI_MODEL=gemini-3.5-flash-lite
 ```

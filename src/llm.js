@@ -139,13 +139,9 @@ export async function planWithGemini({ user, text, conversation, cart }) {
 export async function runGenieWithLLM(user, text, conversation = []) {
   const currentCart = user?.id ? (await import("./commerce.js")).viewCart(user) : null;
   try {
-    const request = process.env.OPENAI_API_KEY
-      ? await planWithOpenAI({ user, text, conversation, cart: currentCart })
-      : await planWithGemini({ user, text, conversation, cart: currentCart });
+    const request = await planWithGemini({ user, text, conversation, cart: currentCart });
     const result = runGenie(user, text, conversation, request);
-    result.llm = process.env.OPENAI_API_KEY
-      ? { provider: "openai", model: process.env.OPENAI_MODEL || "gpt-4.1", planner: "responses" }
-      : { provider: "google", model: process.env.GEMINI_MODEL || DEFAULT_MODEL, planner: "gemini" };
+    result.llm = { provider: "google", model: process.env.GEMINI_MODEL || DEFAULT_MODEL, planner: "gemini" };
     return result;
   } catch (error) {
     const result = runGenie(user, text, conversation);
