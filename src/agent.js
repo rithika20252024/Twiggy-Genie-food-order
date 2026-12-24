@@ -24,6 +24,7 @@ function parseRequest(text, profile) {
     usual: /\b(usual|repeat|same as last|last order|phir se)\b/.test(lower),
     query: ["paneer", "chicken", "prawn", "dosa", "pizza", "biryani", "curry", "dessert"].find((word) => lower.includes(word)),
     cuisine: ["chinese", "south indian", "north indian", "street food", "healthy", "desserts"].find((word) => lower.includes(word)),
+    restaurantQuery: lower.match(/(?:switch|change|move)\s+to\s+(.+?)(?:\?|$)/i)?.[1]?.trim(),
     allergens: [...new Set(allergens)],
     ambiguous: /^(something nice|anything|whatever|surprise me|something good)\s*[.!?]*$/i.test(text.trim())
   };
@@ -75,7 +76,13 @@ export function runGenie(user, text, conversation = []) {
   }
 
   // Conversational edits operate on the existing cart, but still go through the same validated tool.
-  const currentCart = tool("view_cart", {});
+  let currentCart = tool("view_cart", {});
+  const clearRequested = /\b(clear|empty)\b.*\b(cart|it)\b/i.test(text);
+  const switchRequested = /\b(switch|change|move)\s+to\b/i.test(text);
+  if (clearRequested) {
+    currentCart = tool("clear_cart", {});
+    if (!switchRequested) return { reply: "I cleared your cart. What would you like to order instead?", trace, cart: currentCart };
+  }
   const isCartEdit = /make it two|make that two|swap|replace/.test(text.toLowerCase());
   if (isCartEdit && !currentCart.items.length) {
     return { reply: "I can edit your order, but there is no active cart yet. Which dish should I start with?", trace, cart: currentCart };
@@ -106,7 +113,7 @@ export function runGenie(user, text, conversation = []) {
 
   activeUser = { ...user, profile: { ...user.profile, allergens: [...new Set([...(user.profile.allergens || []), ...request.allergens])], diet: request.jain ? "jain" : user.profile.diet } };
   const search = tool("search_restaurants", {
-    query: request.query,
+    query: request.query || request.restaurantQuery,
     cuisine: request.cuisine,
     max_price: Math.max(1, request.budget - (request.budgetExplicit ? 39 : 0)),
     max_eta_minutes: request.eta,

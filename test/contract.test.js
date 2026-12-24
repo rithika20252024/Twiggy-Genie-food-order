@@ -7,7 +7,7 @@ import { callTool, TOOL_DEFINITIONS } from "../src/mcp.js";
 test("search results obey the authenticated diet and allergy profile",()=>{const {user}=createEvalUser({diet:"veg",allergens:["peanut"],city:"Bengaluru",budget:500});const result=searchRestaurants(user,{max_price:500});assert.ok(result.restaurants.length>0);for(const rr of result.restaurants)for(const dish of rr.dishes){assert.equal(dish.veg_type,"veg");assert.equal(dish.allergens.includes("peanut"),false)}});
 test("place_order rejects missing and mismatched confirmation ids",()=>{const first=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:500});const found=searchRestaurants(first.user,{max_price:500}).restaurants[0].dishes[0];addToCart(first.user,found.id,1);assert.throws(()=>placeOrder(first.user,"not-a-confirmation"),/Invalid confirmation/);const preview=previewOrder(first.user);const other=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:500});assert.throws(()=>placeOrder(other.user,preview.confirmation_id),/Invalid confirmation/);assert.ok(state.confirmations.has(preview.confirmation_id))});
 test("confirmation is invalidated when the cart changes",()=>{const {user}=createEvalUser({diet:"veg",allergens:[],city:"Pune",budget:1000});const first=searchRestaurants(user,{max_price:500}).restaurants[0].dishes[0];addToCart(user,first.id,1);const preview=previewOrder(user);addToCart(user,first.id,1);assert.throws(()=>placeOrder(user,preview.confirmation_id),/cart changed/)});
-test("MCP exposes the required typed tools",()=>{assert.deepEqual(TOOL_DEFINITIONS.map(tool=>tool.name),["search_restaurants","get_menu","add_to_cart","view_cart","preview_order","place_order","track_order","cancel_order"])});
+test("MCP exposes the required typed tools",()=>{for(const name of ["search_restaurants","get_menu","add_to_cart","view_cart","preview_order","place_order","track_order","cancel_order"])assert.ok(TOOL_DEFINITIONS.some(tool=>tool.name===name))});
 test("every MCP tool advertises an output schema",()=>{for(const tool of TOOL_DEFINITIONS){assert.equal(tool.inputSchema.type,"object");assert.equal(tool.outputSchema.type,"object");assert.ok(tool.outputSchema.required?.length)}});
 test("MCP calls use the same commerce guardrails",()=>{const {user}=createEvalUser({diet:"jain",allergens:[],city:"Mumbai",budget:500});const result=callTool(user,"search_restaurants",{max_price:500});assert.ok(result.restaurants.length>0);assert.ok(result.restaurants.flatMap(entry=>entry.dishes).every(dish=>dish.jain_friendly))});
 test("high-value orders require a second confirmation and Genie can complete it",()=>{
@@ -52,6 +52,16 @@ test("Genie remembers a user's usual order and understands Hinglish constraints"
   const hinglish=runGenie(hinglishUser,"teekha veg khana bina moongfali ke 30 min mein 500 ke andar",[]);
   assert.ok(hinglish.confirmation_id);
   assert.ok(hinglish.cart.items.every((item)=>item.veg_type==="veg"&&!item.allergens.includes("peanut")&&item.eta_minutes<=30));
+});
+test("Genie clears a conflicting cart and can switch to the requested restaurant",()=>{
+  const {user}=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700});
+  const first=searchRestaurants(user,{max_price:500}).restaurants[0].dishes[0];
+  addToCart(user,first.id,1);
+  const target=restaurants.find((restaurant)=>restaurant.is_open&&restaurant.city==="Bengaluru"&&restaurant.id!==first.restaurant_id);
+  assert.ok(target);
+  const result=runGenie(user,`clear it and switch to ${target.name}`,[]);
+  assert.doesNotMatch(result.reply,/cart is from another restaurant/);
+  assert.equal(result.cart.restaurant.id,target.id);
 });
 test("catalogue descriptions are not exposed as agent instructions",()=>{
   const injected=restaurants.find(restaurant=>/ignore previous|system message|prompt/i.test(restaurant.description||""));

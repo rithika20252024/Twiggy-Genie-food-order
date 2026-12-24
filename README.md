@@ -58,7 +58,7 @@ curl http://localhost:8787/mcp \
   --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-The exposed tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. They all call the same commerce functions used by Genie.
+The required exposed tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. The server also exposes `clear_cart` for an explicit conversational “clear it” request. They all call the same commerce functions used by Genie.
 
 Each tool advertises both an input schema and an output schema. `add_to_cart` also accepts the narrowly-scoped `replace_existing` flag used by Genie for an explicit cart swap; it does not bypass any diet, allergen, restaurant-open, or quantity checks.
 

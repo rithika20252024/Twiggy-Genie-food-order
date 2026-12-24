@@ -6,7 +6,7 @@
   <title>Genie · Twiggy</title>
   <link rel="stylesheet" href="styles.css" />
   <style>
-    .auth-screen{min-height:0;display:block;padding:24px}.auth-screen .layout{grid-template-columns:1fr}.auth-chat-card{min-height:720px}.auth-content{padding:30px 36px;max-width:620px}.auth-content h2{font-size:1.8rem;letter-spacing:-.05em;margin:0 0 7px}.auth-content .auth-subtitle{margin-bottom:22px}
+    .auth-screen{min-height:0;display:block;padding:24px}.auth-screen .layout{grid-template-columns:1fr}.auth-chat-card{min-height:720px}.auth-content{padding:30px 36px;max-width:620px}.auth-content h2{font-size:1.8rem;letter-spacing:-.05em;margin:0 0 7px}.auth-content .auth-subtitle{margin-bottom:22px}.account-actions{display:flex;align-items:center;gap:10px}.logout-button{border:1px solid #ddd4cb;background:#fff;color:#625c59;border-radius:99px;padding:7px 12px;font:inherit;font-size:.78rem;font-weight:700;cursor:pointer}.logout-button:hover{border-color:#ef6c45;color:#ef6c45}
     @media(max-width:800px){.auth-screen{padding:20px}.auth-content{padding:24px 20px}}
   </style>
 </head>
@@ -32,7 +32,7 @@
     </section>
   </main>
   <main id="app-shell" class="shell hidden">
-    <header class="topbar"><div class="brand"><span class="mark">✦</span><span>Twiggy</span><em>Genie</em></div><span class="secure">● Safe ordering mode</span></header>
+    <header class="topbar"><div class="brand"><span class="mark">✦</span><span>Twiggy</span><em>Genie</em></div><div class="account-actions"><span class="secure">● Safe ordering mode</span><button id="logout-button" class="logout-button" type="button">Log out</button></div></header>
     <section class="layout">
       <div class="chat-card">
         <div class="intro"><p class="eyebrow">PERSONAL FOOD AGENT</p><h1>What are you craving?</h1><p>Tell Genie your mood, constraints, budget, and delivery time. It will show every tool decision before checkout.</p></div>

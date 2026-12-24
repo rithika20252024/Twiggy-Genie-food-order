@@ -13,6 +13,7 @@ const profileFields = document.querySelector("#profile-fields");
 const loginTab = document.querySelector("#login-tab");
 const signupTab = document.querySelector("#signup-tab");
 const demoButton = document.querySelector("#demo-button");
+const logoutButton = document.querySelector("#logout-button");
 const form = document.querySelector("#chat-form");
 const input = document.querySelector("#message");
 const cartEl = document.querySelector("#cart");
@@ -51,5 +52,6 @@ form.addEventListener("submit",async event=>{event.preventDefault();const messag
 loginTab.addEventListener("click",()=>setAuthMode("login"));signupTab.addEventListener("click",()=>setAuthMode("signup"));
 demoButton.addEventListener("click",async()=>{authError.textContent="";try{await createDemoToken();showApp()}catch(error){authError.textContent=error.message}});
 authForm.addEventListener("submit",async event=>{event.preventDefault();authError.textContent="";const body={email:document.querySelector("#auth-email").value,password:document.querySelector("#auth-password").value};if(authMode==="signup"){body.name=document.querySelector("#auth-name").value||"Twiggy user";body.profile={city:document.querySelector("#auth-city").value,diet:document.querySelector("#auth-diet").value,allergens:document.querySelector("#auth-allergens").value.split(",").map(value=>value.trim()).filter(Boolean),budget:Number(document.querySelector("#auth-budget").value)||500}}try{const response=await api(authMode==="signup"?"/api/auth/signup":"/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const result=await response.json();if(!response.ok)throw new Error(result.error||"Authentication failed.");token=result.token;localStorage.setItem("twiggy_token",token);showApp()}catch(error){authError.textContent=error.message}});
+logoutButton.addEventListener("click",()=>{localStorage.removeItem("twiggy_token");token=null;conversation=[];messages.innerHTML="";renderCart({items:[]});renderTrace([]);showAuth()});
 async function bootstrap(){if(!token){showAuth();return}try{const response=await api("/api/profile",{headers:{authorization:`Bearer ${token}`}});const profile=await response.json();if(!response.ok||profile.email?.endsWith("@twiggy.local")){localStorage.removeItem("twiggy_token");token=null;showAuth();return}showApp()}catch{localStorage.removeItem("twiggy_token");token=null;showAuth()}}
 setAuthMode("login");bootstrap();
