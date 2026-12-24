@@ -9,8 +9,9 @@ async function ensureToken(){if(token)return token;const r=await fetch("/api/eva
 function addBubble(text,kind="assistant"){const b=document.createElement("div");b.className=`bubble ${kind}`;b.textContent=text;messages.appendChild(b);messages.scrollTop=messages.scrollHeight}
 function renderCart(cart){if(!cart?.items?.length){cartEl.className="cart-empty";cartEl.textContent="Your cart is waiting for a craving.";document.querySelector("#cart-count").textContent="0";return}document.querySelector("#cart-count").textContent=cart.items.reduce((n,i)=>n+i.quantity,0);cartEl.className="";cartEl.innerHTML=cart.items.map(i=>`<div class="cart-item"><strong>${i.quantity} × ${i.name}</strong><small>₹${i.line_total.toLocaleString("en-IN")} · ${i.eta_minutes} min ETA</small></div>`).join("")+`<div class="cart-total"><span>Total</span><span>₹${cart.total.toLocaleString("en-IN")}</span></div>`}
 function renderTrace(trace=[]){traceEl.innerHTML=trace.filter(row=>row.type==="tool_start").map(row=>`<div class="trace-row"><span>↗</span> ${row.name}</div>`).join("")||"No calls yet."}
-async function streamChat(message){
+async function streamChat(message,retried=false){
   const response=await fetch("/api/chat/stream",{method:"POST",headers:{"content-type":"application/json",authorization:`Bearer ${await ensureToken()}`},body:JSON.stringify({message,conversation})});
+  if(response.status===401&&!retried){localStorage.removeItem("twiggy_token");token=null;return streamChat(message,true)}
   if(!response.ok){try{return await response.json()}catch{return {error:"Genie could not respond."}}}
   const reader=response.body.getReader();const decoder=new TextDecoder();let buffer="";let result;let liveTrace=[];
   const consume=(chunk)=>{
