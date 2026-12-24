@@ -168,7 +168,9 @@ export function runGenie(user, text, conversation = []) {
     const choices = alternatives.map(({ dish, restaurant }) => `${dish.name} from ${restaurant.name} (${money(dish.price)}, ${dish.eta_minutes} min ETA)`).join("; ");
     return { reply: `Here are other safe options: ${choices}. Tell me which dish or restaurant you want, and I’ll prepare a fresh cart preview.`, trace, cart: currentCart, alternatives: alternatives.map(({ dish, restaurant }) => ({ dish, restaurant })) };
   }
-  const choice = ranked[0];
+  const choice = currentCart.items.length && !isCartEdit && !request.restaurantQuery && !request.usual && !request.alternatives
+    ? ranked.find(({ dish }) => dish.restaurant_id !== currentCart.items[0].restaurant_id) || ranked[0]
+    : ranked[0];
   if (!choice) {
     return { reply: "I couldn't find a safe match with those constraints. Would you like to relax the budget or delivery time?", trace, cart: currentCart };
   }

@@ -99,6 +99,7 @@ test("Genie does not silently add a new craving to an active cart",()=>{
   const first=runGenie(user,"veg under 300",[]);
   const next=runGenie(user,"a light meal under ₹250 in 30 minutes",[{message:"veg under 300",...first}]);
   assert.match(next.reply,/already have|clear it|keep it/);
+  assert.doesNotMatch(next.reply,new RegExp(first.cart.restaurant.name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")));
   assert.equal(next.cart.items[0].quantity,1);
 });
 test("Group ordering shares a safe basket and imports it into a member cart",()=>{
