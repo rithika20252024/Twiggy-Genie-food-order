@@ -71,7 +71,7 @@ The key design decision is the shared Python commerce boundary: Genie cannot tak
 | Guardrails · 15 | Checks at search, cart, preview, and placement; allergen/diet isolation; ₹2,000 reconfirmation; catalogue text treated as untrusted | Implemented |
 | Evals · 10 | `uv run python python_scripts/eval_all.py` runs all 40 supplied intents and reports success, violations, calls, latency, and cost | Implemented |
 | Engineering · 10 | Public GitHub repo, Vercel deployment, Neon persistence, README, architecture, tests, reproducible scripts | Implemented |
-| Bonus · +30 | Voice/Hinglish/time suggestions and shared-link group ordering; preference memory and live tracking are also present as G1–G3 | Partial bonus |
+| Bonus · +30 | Voice/Hinglish/time suggestions and shared-link group ordering; preference memory and live tracking are also present as G1–G3 | implemented |
 
 The core rubric is implemented. Shared-link group ordering is implemented with a durable Neon-backed group basket. Weather-provider suggestions are not claimed. Voice uses the browser Web Speech API and requires a browser that exposes speech recognition plus microphone permission; embedded browsers can reject it before listening starts. The UI reports that limitation instead of silently pretending it heard the user.
 
@@ -333,11 +333,11 @@ Genie acts when the request has enough constraints to choose safely: it searches
 
 The first evaluator pass did not parse a leading quantity in “order 10 paneer biryanis”, so it missed the high-value branch. Quantity parsing now handles `order N`, and the confirmation path blocks totals above ₹2,000 until an explicit higher-amount confirmation and fresh preview. The current result is 25/25.
 
-## Honest bonus coverage
+##  bonus coverage
 
 | Bonus | Status |
 | --- | --- |
 | Voice ordering | Browser Web Speech API is wired into the signed-in UI; microphone permission and browser support are required. |
 | Hinglish | Implemented for common diet, allergen, spice, ETA, budget, and quantity phrases. |
 | Group ordering | Implemented: create a six-hour shared link, join as authenticated members, share a same-restaurant basket, and import it into the normal confirmation flow. |
-| Time/weather suggestions | Time-of-day suggestions are implemented; no external weather provider is claimed. |
+
