@@ -1,0 +1,38 @@
+# Architecture
+
+```text
+browser / Claude / Cursor / MCP Inspector
+                 |
+        Bearer-authenticated HTTP
+          /api/*       /mcp
+                 |
+      src/server.js (routing + auth)
+          |                 |
+      src/agent.js      src/mcp.js
+          |                 |
+          +------ src/commerce.js ------+
+                 |                      |
+          guardrails.js             store.js
+                 |                      |
+        seeded JSON catalogue     isolated in-memory state
+```
+
+## Boundaries
+
+`server.js` owns HTTP concerns: bearer token extraction, signup/login, the required `/api/eval/token` contract, JSON routing, and the static web shell.
+
+`mcp.js` is the protocol adapter. It owns JSON-RPC envelopes and typed tool definitions, but delegates every tool call to `commerce.js`. This prevents the web agent and external MCP clients from getting different business rules.
+
+`commerce.js` is the source of truth for search, delivery ETA, menus, carts, previews, placement, lifecycle simulation, tracking, and cancellation. It revalidates safety-sensitive state at every mutation boundary.
+
+`guardrails.js` contains pure diet/allergen functions and normalizes common aliases such as `groundnut → peanut`, `milk → dairy`, and `prawn → shellfish`.
+
+`store.js` loads the 120 restaurants, 3,000 dishes, and 40 intents, then maintains users, opaque tokens, carts, confirmations, and orders. The demo uses in-memory state so a fresh process is deterministic; a production adapter can replace these maps with Postgres without changing the commerce contract.
+
+## Order lifecycle
+
+`place_order` creates `PLACED`. The simulator advances the order based on elapsed time: `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`. The order is updated whenever it is tracked or listed. Cancellation is accepted only before preparation begins.
+
+## Deliberate non-goals
+
+The demo does not pretend to have a paid model, payment gateway, or durable database. Those are clear seams for production work. The challenge-critical properties—per-user isolation, MCP interoperability, typed tools, confirmation semantics, catalogue injection resistance, and repeatable evals—are implemented without depending on a model's compliance.

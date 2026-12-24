@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Genie · Twiggy</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar"><div class="brand"><span class="mark">✦</span><span>Twiggy</span><em>Genie</em></div><span class="secure">● Safe ordering mode</span></header>
+    <section class="layout">
+      <div class="chat-card">
+        <div class="intro"><p class="eyebrow">PERSONAL FOOD AGENT</p><h1>What are you craving?</h1><p>Tell Genie your mood, constraints, budget, and delivery time. It will show every tool decision before checkout.</p></div>
+        <div id="messages" class="messages"></div>
+        <form id="chat-form" class="composer"><input id="message" autocomplete="off" placeholder="Try: spicy vegetarian under ₹300 in 30 minutes" /><button>Send</button></form>
+      </div>
+      <aside class="side-card"><div class="side-title"><h2>Your cart</h2><span id="cart-count">0</span></div><div id="cart" class="cart-empty">Your cart is waiting for a craving.</div><div class="tool-trace"><div class="side-title"><h2>Live tool trace</h2><span class="pulse"></span></div><div id="trace" class="trace-empty">Tool calls will appear here.</div></div></aside>
+    </section>
+  </main>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
