@@ -140,6 +140,21 @@ export function runGenie(user, text, conversation = [], requestOverride = null) 
 
   // Conversational edits operate on the existing cart, but still go through the same validated tool.
   let currentCart = tool("view_cart", {});
+  const placeCurrentCartRequest = /^(?:place|order|checkout|submit)\s+(?:(?:my|the|this)\s+)?cart(?:\s+order)?[!. ]*$/i.test(text.trim());
+  if (placeCurrentCartRequest) {
+    if (!currentCart.items.length) {
+      return { reply: "Your cart is empty. Tell me what you would like to order first.", trace, cart: currentCart };
+    }
+    try {
+      const preview = tool("preview_order", {});
+      if (preview.requires_reconfirmation) {
+        return { reply: `${formatCart(preview.cart)} This is above ₹2,000. Please say “yes” once more to confirm the higher amount.`, trace, cart: preview.cart, confirmation_id: preview.confirmation_id, order_preview: preview };
+      }
+      return { reply: `${formatCart(preview.cart)} I’m ready to place your existing cart. Say “yes” to confirm the order.`, trace, cart: preview.cart, confirmation_id: preview.confirmation_id, order_preview: preview };
+    } catch (error) {
+      return { reply: `I couldn't prepare your cart safely: ${error.message}`, trace, cart: currentCart };
+    }
+  }
   const clearRequested = /\b(clear|empty)\b.*\b(cart|it)\b/i.test(text);
   const switchRequested = /\b(switch|change|move)\s+to\b/i.test(text);
   if (clearRequested) {

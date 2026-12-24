@@ -103,6 +103,17 @@ test("Genie does not silently add a new craving to an active cart",()=>{
   assert.doesNotMatch(next.reply,new RegExp(first.cart.restaurant.name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")));
   assert.equal(next.cart.items[0].quantity,1);
 });
+test("Genie previews the existing cart when asked to place it",()=>{
+  const {user}=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:500});
+  const first=runGenie(user,"veg under 300",[]);
+  const ordersBeforeConfirmation=state.orders.size;
+  const request=runGenie(user,"place my cart order",[{message:"veg under 300",...first}]);
+  assert.match(request.reply,/existing cart|Say “yes”/);
+  assert.equal(state.orders.size,ordersBeforeConfirmation);
+  assert.ok(request.confirmation_id);
+  const placed=runGenie(user,"yes",[{message:"veg under 300",...first},{message:"place my cart order",...request}]);
+  assert.match(placed.reply,/Done — your order/);
+});
 test("Genie never uses a stale preview after a cart-switch clarification",()=>{
   const {user}=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:500});
   const first=runGenie(user,"veg under 300",[]);
