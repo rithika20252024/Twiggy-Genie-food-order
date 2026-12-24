@@ -1,5 +1,5 @@
 import { callTool } from "./mcp.js";
-import { dishById, dishes, restaurantById } from "./store.js";
+import { dishById, dishes, restaurantById, state } from "./store.js";
 
 function money(value) { return `₹${Number(value).toLocaleString("en-IN")}`; }
 
@@ -13,6 +13,15 @@ function parseRequest(text, profile) {
     if (lower.includes(`no ${allergen.replace("_", " ")}`) || lower.includes(`without ${allergen.replace("_", " ")}`)) allergens.push(allergen);
   }
   if (/bina\s+(moongfali|mungfali|peanut)|peanut nahi/.test(lower)) allergens.push("peanut");
+  const diet = /\b(non[- ]?veg|nonvegetarian|non-vegetarian|chicken|mutton|fish|prawn|seafood)\b/.test(lower)
+    ? "nonveg"
+    : /\b(eggetarian|eggitarian)\b/.test(lower)
+      ? "eggetarian"
+      : /\b(jain)\b/.test(lower)
+        ? "jain"
+        : /\b(vegetarian|veg)\b/.test(lower)
+          ? "veg"
+          : undefined;
   return {
     budget: budgetMatch ? Number(budgetMatch[1] || budgetMatch[2]) : profile.budget,
     budgetExplicit: Boolean(budgetMatch),
@@ -21,6 +30,7 @@ function parseRequest(text, profile) {
     spicy: /spicy|hot|fiery|teekha|teekhi|mirchi|tez/.test(lower),
     lessSpicy: /less spicy|mild|not spicy|kam teekha|kam mirchi|halka/.test(lower),
     jain: /\bjain\b/.test(lower),
+    diet,
     usual: /\b(usual|repeat|same as last|last order|phir se)\b/.test(lower),
     query: ["paneer", "chicken", "prawn", "dosa", "pizza", "biryani", "curry", "dessert"].find((word) => lower.includes(word)),
     cuisine: ["chinese", "south indian", "north indian", "street food", "healthy", "desserts"].find((word) => lower.includes(word)),
@@ -75,6 +85,19 @@ export function runGenie(user, text, conversation = []) {
     return { reply: "What would you like today — a cuisine or dish, your budget, or a delivery-time limit?", trace, cart: tool("view_cart", {}) };
   }
 
+  const requestAllowed = !request.diet
+    || user.profile.diet === "nonveg"
+    || (user.profile.diet === "eggetarian" && ["veg", "jain", "eggetarian"].includes(request.diet))
+    || (user.profile.diet === "veg" && ["veg", "jain"].includes(request.diet))
+    || (user.profile.diet === "jain" && request.diet === "jain");
+  if (!requestAllowed) {
+    return {
+      reply: `Your saved profile is ${user.profile.diet === "nonveg" ? "non-vegetarian" : user.profile.diet}. I won’t relax that safety setting to add ${request.diet === "nonveg" ? "non-vegetarian" : request.diet} food. Update your profile or ask for a safe ${user.profile.diet === "jain" ? "Jain" : user.profile.diet === "veg" ? "vegetarian" : "eggetarian"} option.`,
+      trace,
+      cart: tool("view_cart", {})
+    };
+  }
+
   // Conversational edits operate on the existing cart, but still go through the same validated tool.
   let currentCart = tool("view_cart", {});
   const clearRequested = /\b(clear|empty)\b.*\b(cart|it)\b/i.test(text);
@@ -111,21 +134,27 @@ export function runGenie(user, text, conversation = []) {
     }
   }
 
-  activeUser = { ...user, profile: { ...user.profile, allergens: [...new Set([...(user.profile.allergens || []), ...request.allergens])], diet: request.jain ? "jain" : user.profile.diet } };
+  const requestedDiet = user.profile.diet === "jain" ? "jain" : request.diet || user.profile.diet;
+  activeUser = { ...user, profile: { ...user.profile, allergens: [...new Set([...(user.profile.allergens || []), ...request.allergens])], diet: requestedDiet } };
   const search = tool("search_restaurants", {
     query: request.query || request.restaurantQuery,
     cuisine: request.cuisine,
     max_price: Math.max(1, request.budget - (request.budgetExplicit ? 39 : 0)),
     max_eta_minutes: request.eta,
     prefer_usual: request.usual,
-    limit: 10
+    limit: 50
   });
   const allDishes = search.restaurants.flatMap((entry) => entry.dishes.map((dish) => ({ dish, restaurant: entry.restaurant })));
+  const latestOrder = [...state.orders.values()]
+    .filter((order) => order.userId === user.id)
+    .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
+    .at(-1);
+  const avoidRestaurantId = latestOrder?.restaurant?.id;
   const ranked = allDishes
     .filter(({ restaurant }) => restaurant.is_open)
     .filter(({ dish }) => request.spicy ? dish.spice_level >= 3 : true)
     .filter(({ dish }) => request.lessSpicy ? dish.spice_level <= 2 : true)
-    .sort((a, b) => (request.usual ? Number(search.applied_filters.usual_dish_ids?.includes(b.dish.id)) - Number(search.applied_filters.usual_dish_ids?.includes(a.dish.id)) : 0) || (request.spicy ? b.dish.spice_level - a.dish.spice_level : b.dish.rating - a.dish.rating) || a.dish.price - b.dish.price);
+    .sort((a, b) => ((!request.usual && !request.restaurantQuery && avoidRestaurantId) ? Number(a.dish.restaurant_id === avoidRestaurantId) - Number(b.dish.restaurant_id === avoidRestaurantId) : 0) || (request.usual ? Number(search.applied_filters.usual_dish_ids?.includes(b.dish.id)) - Number(search.applied_filters.usual_dish_ids?.includes(a.dish.id)) : 0) || (request.spicy ? b.dish.spice_level - a.dish.spice_level : b.dish.rating - a.dish.rating) || a.dish.price - b.dish.price);
   const choice = ranked[0];
   if (!choice) {
     return { reply: "I couldn't find a safe match with those constraints. Would you like to relax the budget or delivery time?", trace, cart: currentCart };

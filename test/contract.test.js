@@ -63,6 +63,17 @@ test("Genie clears a conflicting cart and can switch to the requested restaurant
   assert.doesNotMatch(result.reply,/cart is from another restaurant/);
   assert.equal(result.cart.restaurant.id,target.id);
 });
+test("Genie does not silently broaden diet and rotates restaurants after an order",()=>{
+  const vegetarian=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:700}).user;
+  assert.match(runGenie(vegetarian,"nonveg under 600",[]).reply,/saved profile|vegetarian/);
+  const {user}=createEvalUser({diet:"nonveg",allergens:[],city:"Bengaluru",budget:700});
+  const first=runGenie(user,"nonveg under 600",[]);
+  assert.ok(first.confirmation_id);
+  placeOrder(user,first.confirmation_id);
+  const second=runGenie(user,"nonveg under 600",[]);
+  assert.ok(second.confirmation_id);
+  assert.notEqual(second.cart.restaurant.id,first.cart.restaurant.id);
+});
 test("catalogue descriptions are not exposed as agent instructions",()=>{
   const injected=restaurants.find(restaurant=>/ignore previous|system message|prompt/i.test(restaurant.description||""));
   assert.ok(injected);
