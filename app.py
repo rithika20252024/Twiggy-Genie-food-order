@@ -291,6 +291,7 @@ def preview_order(user: dict[str, Any], options: dict[str, Any] | None = None) -
 
 
 def current_status(order: dict[str, Any]) -> str:
+    if order.get("status") == "CANCELLED": return "CANCELLED"
     elapsed = (time.time() - order["createdAtMs"])
     return next((status for status, seconds in reversed(ORDER_STEPS) if elapsed >= seconds), "PLACED")
 
@@ -409,6 +410,11 @@ def format_cart(cart: dict[str, Any]) -> str:
     return f"Cart preview — {lines}. Total ₹{cart['total']:,}."
 
 
+def latest_order_for(user: dict[str, Any]) -> dict[str, Any] | None:
+    orders = list_orders(user)
+    return orders[-1] if orders else None
+
+
 def run_genie(user: dict[str, Any], text: str, conversation: list[dict[str, Any]] | None = None, override: dict[str, Any] | None = None) -> dict[str, Any]:
     conversation = conversation or []; trace: list[dict[str, Any]] = []
     def tool(name: str, args: dict[str, Any] | None = None) -> Any:
@@ -429,6 +435,31 @@ def run_genie(user: dict[str, Any], text: str, conversation: list[dict[str, Any]
     last_reply = latest.get("reply", "")
     if is_confirmation(text) and re.search(r"cart is from another restaurant|keep it, or clear it|already have .* in your cart", last_reply, re.I): return {"reply": "Please choose explicitly: say “keep it” to keep the current cart, or “clear it and switch” to start the new restaurant. I won’t place an order from a bare yes here.", "trace": trace, "cart": tool("view_cart")}
     if re.fullmatch(r"\s*(keep it|keep my cart)[!. ]*", text, re.I) and re.search(r"cart is from another restaurant|already have .* in your cart", last_reply, re.I): return {"reply": "I kept your current cart unchanged. Tell me when you want to preview or edit it.", "trace": trace, "cart": tool("view_cart")}
+    if re.search(r"\b(don['’]?t|do not|never)\s+cancel\b", lower): return {"reply": "Understood. I will leave your order unchanged.", "trace": trace, "cart": tool("view_cart")}
+    if re.search(r"\b(show|view|see|get|check|what(?:'s| is))\b.*\b(bill|invoice|total)\b|\b(?:my\s+)?(?:bill|invoice)\b", lower):
+        current = tool("view_cart")
+        if current["items"]:
+            preview = tool("preview_order")
+            if preview["requires_reconfirmation"]: return {"reply": f"{format_cart(preview['cart'])} This is above ₹2,000. Please say “yes” once more to confirm the higher amount.", "trace": trace, "cart": preview["cart"], "confirmation_id": preview["confirmation_id"], "order_preview": preview}
+            return {"reply": f"{format_cart(preview['cart'])} This is only a preview; nothing has been placed. Say “yes” if you want me to order it.", "trace": trace, "cart": preview["cart"], "confirmation_id": preview["confirmation_id"], "order_preview": preview}
+        recent = latest_order_for(user)
+        if recent:
+            items = ", ".join(f"{item['quantity']} × {item['name']} (₹{item['line_total']:,})" for item in recent.get("items", []))
+            return {"reply": f"Your last order bill was {items}. Total ₹{recent['total']:,}. It is already {recent['status'].replace('_', ' ').lower()}.", "trace": trace, "cart": current, "order": recent}
+        return {"reply": "Your cart is empty, so there is no bill to show yet. Tell me what you would like to order.", "trace": trace, "cart": current}
+    if re.search(r"\b(cancel|stop|abort)\b", lower) and not re.search(r"\b(cart|group)\b", lower):
+        recent = latest_order_for(user)
+        if not recent: return {"reply": "You do not have an active order to cancel.", "trace": trace, "cart": tool("view_cart")}
+        try:
+            cancelled = tool("cancel_order", {"order_id": recent["id"]})
+            return {"reply": f"Your order {cancelled['id']} was cancelled safely.", "trace": trace, "cart": tool("view_cart"), "order": cancelled}
+        except Exception as exc:
+            return {"reply": f"I couldn’t cancel order {recent['id']}: {exc}", "trace": trace, "cart": tool("view_cart"), "order": recent}
+    if re.search(r"\b(where|status|track|tracking)\b.*\b(order|food|delivery)\b|\btrack\s+(?:my\s+)?order\b", lower):
+        recent = latest_order_for(user)
+        if not recent: return {"reply": "You do not have an order to track yet.", "trace": trace, "cart": tool("view_cart")}
+        current_order = tool("track_order", {"order_id": recent["id"]})
+        return {"reply": f"Your order {current_order['id']} is currently {current_order['status'].replace('_', ' ').lower()}.", "trace": trace, "cart": tool("view_cart"), "order": current_order}
     context = next((x.get("message", "") for x in reversed(conversation) if x.get("message")), "")
     request = normalize_plan(override, user, text) if override else parse_request(text, user, context)
     if request.get("ambiguous"): return {"reply": "What would you like today — a cuisine or dish, your budget, or a delivery-time limit?", "trace": trace, "cart": tool("view_cart")}

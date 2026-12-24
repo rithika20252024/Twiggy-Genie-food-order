@@ -57,3 +57,20 @@ def test_high_value_requires_second_preview():
     second = preview_order(user, {"confirm_over_2000": True})
     assert not second["requires_reconfirmation"]
 
+
+def test_bill_cancel_and_tracking_commands_call_the_requested_tools():
+    user, _ = create_eval_user({"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500})
+    dish = search_restaurants(user, {"max_price": 500})["restaurants"][0]["dishes"][0]
+    add_to_cart(user, dish["id"])
+
+    bill = run_genie(user, "show my bill", [])
+    assert "preview_order" in [row["name"] for row in bill["trace"] if row["type"] == "tool_start"]
+    assert bill["confirmation_id"]
+
+    placed = run_genie(user, "yes", [{"message": "show my bill", **bill}])
+    assert placed["order"]["status"] == "PLACED"
+
+    cancelled = run_genie(user, "cancel my order", [{"message": "yes", **placed}])
+    assert "cancel_order" in [row["name"] for row in cancelled["trace"] if row["type"] == "tool_start"]
+    assert cancelled["order"]["status"] == "CANCELLED"
+
