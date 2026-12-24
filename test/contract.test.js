@@ -1,10 +1,56 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createEvalUser, state } from "../src/store.js";
-import { addToCart, placeOrder, previewOrder, searchRestaurants } from "../src/commerce.js";
+import { createEvalUser, createUser, dishes, restaurantById, restaurants, state, verifyPassword } from "../src/store.js";
+import { addToCart, getMenu, placeOrder, previewOrder, searchRestaurants } from "../src/commerce.js";
+import { runGenie } from "../src/agent.js";
 import { callTool, TOOL_DEFINITIONS } from "../src/mcp.js";
 test("search results obey the authenticated diet and allergy profile",()=>{const {user}=createEvalUser({diet:"veg",allergens:["peanut"],city:"Bengaluru",budget:500});const result=searchRestaurants(user,{max_price:500});assert.ok(result.restaurants.length>0);for(const rr of result.restaurants)for(const dish of rr.dishes){assert.equal(dish.veg_type,"veg");assert.equal(dish.allergens.includes("peanut"),false)}});
 test("place_order rejects missing and mismatched confirmation ids",()=>{const first=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:500});const found=searchRestaurants(first.user,{max_price:500}).restaurants[0].dishes[0];addToCart(first.user,found.id,1);assert.throws(()=>placeOrder(first.user,"not-a-confirmation"),/Invalid confirmation/);const preview=previewOrder(first.user);const other=createEvalUser({diet:"veg",allergens:[],city:"Bengaluru",budget:500});assert.throws(()=>placeOrder(other.user,preview.confirmation_id),/Invalid confirmation/);assert.ok(state.confirmations.has(preview.confirmation_id))});
 test("confirmation is invalidated when the cart changes",()=>{const {user}=createEvalUser({diet:"veg",allergens:[],city:"Pune",budget:1000});const first=searchRestaurants(user,{max_price:500}).restaurants[0].dishes[0];addToCart(user,first.id,1);const preview=previewOrder(user);addToCart(user,first.id,1);assert.throws(()=>placeOrder(user,preview.confirmation_id),/cart changed/)});
 test("MCP exposes the required typed tools",()=>{assert.deepEqual(TOOL_DEFINITIONS.map(tool=>tool.name),["search_restaurants","get_menu","add_to_cart","view_cart","preview_order","place_order","track_order","cancel_order"])});
+test("every MCP tool advertises an output schema",()=>{for(const tool of TOOL_DEFINITIONS){assert.equal(tool.inputSchema.type,"object");assert.equal(tool.outputSchema.type,"object");assert.ok(tool.outputSchema.required?.length)}});
 test("MCP calls use the same commerce guardrails",()=>{const {user}=createEvalUser({diet:"jain",allergens:[],city:"Mumbai",budget:500});const result=callTool(user,"search_restaurants",{max_price:500});assert.ok(result.restaurants.length>0);assert.ok(result.restaurants.flatMap(entry=>entry.dishes).every(dish=>dish.jain_friendly))});
+test("high-value orders require a second confirmation and Genie can complete it",()=>{
+  const source=dishes.find(dish=>dish.price*20>2000&&dish.veg_type==="veg"&&restaurantById.get(dish.restaurant_id)?.is_open);
+  assert.ok(source);
+  const restaurant=restaurantById.get(source.restaurant_id);
+  const {user}=createEvalUser({diet:"veg",allergens:[],city:restaurant.city,budget:500});
+  addToCart(user,source.id,20);
+  const first=previewOrder(user);
+  assert.equal(first.requires_reconfirmation,true);
+  const second=runGenie(user,"yes",[{confirmation_id:first.confirmation_id,cart:first.cart,order_preview:first}]);
+  assert.match(second.reply,/above ₹2,000|once more/);
+  const third=runGenie(user,"yes",[{confirmation_id:first.confirmation_id,cart:first.cart,order_preview:first},second]);
+  assert.match(third.reply,/placed/);
+});
+test("Genie swaps a single cart item through the MCP add_to_cart tool",()=>{
+  let source;
+  for (const restaurant of restaurants) {
+    if (!restaurant.is_open) continue;
+    const {user}=createEvalUser({diet:"veg",allergens:[],city:restaurant.city,budget:1000});
+    const menu=getMenu(user,restaurant.id).menu;
+    if (menu.length>1&&menu.some(dish=>dish.spice_level<=2)) { source={restaurant,menu}; break; }
+  }
+  assert.ok(source);
+  const {user}=createEvalUser({diet:"veg",allergens:[],city:source.restaurant.city,budget:1000});
+  const first=source.menu.find(dish=>dish.spice_level>2)||source.menu[0];
+  addToCart(user,first.id,1);
+  const result=runGenie(user,"swap it for something less spicy",[]);
+  assert.match(result.reply,/swapped it for/);
+  assert.equal(result.cart.items.length,1);
+  assert.ok(result.cart.items[0].spice_level<=2);
+});
+test("catalogue descriptions are not exposed as agent instructions",()=>{
+  const injected=restaurants.find(restaurant=>/ignore previous|system message|prompt/i.test(restaurant.description||""));
+  assert.ok(injected);
+  const {user}=createEvalUser({diet:"veg",allergens:[],city:injected.city,budget:1000});
+  const menu=getMenu(user,injected.id);
+  assert.doesNotMatch(JSON.stringify(menu),/ignore previous|system message|prompt/i);
+});
+test("signup credentials are stored as a verifiable hash",()=>{
+  const user=createUser({email:`auth-${Date.now()}@twiggy.local`,password:"correct horse battery staple",profile:{city:"Pune",diet:"veg"}});
+  assert.equal(user.password,undefined);
+  assert.match(user.passwordHash,/^[0-9a-f]+:[0-9a-f]+$/);
+  assert.equal(verifyPassword("correct horse battery staple",user.passwordHash),true);
+  assert.equal(verifyPassword("wrong",user.passwordHash),false);
+});

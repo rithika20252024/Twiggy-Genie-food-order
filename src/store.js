@@ -28,6 +28,25 @@ export const state = {
   events: []
 };
 
+export function hashPassword(password) {
+  const value = String(password || "");
+  const salt = crypto.randomBytes(16).toString("hex");
+  const digest = crypto.scryptSync(value, salt, 64).toString("hex");
+  return `${salt}:${digest}`;
+}
+
+export function verifyPassword(password, stored) {
+  if (!stored || !String(stored).includes(":")) return false;
+  const [salt, expectedHex] = String(stored).split(":");
+  try {
+    const expected = Buffer.from(expectedHex, "hex");
+    const actual = crypto.scryptSync(String(password || ""), salt, expected.length);
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  } catch {
+    return false;
+  }
+}
+
 const cityCenters = {
   Bengaluru: [12.9716, 77.5946],
   Mumbai: [19.076, 72.8777],
@@ -45,7 +64,7 @@ export function createUser({ name = "Eval User", email, password, profile = {} }
     id,
     name: String(name),
     email: email ? String(email).toLowerCase() : undefined,
-    password,
+    passwordHash: password ? hashPassword(password) : undefined,
     profile: { ...safe, lat: safe.lat ?? center[0], lng: safe.lng ?? center[1] },
     createdAt: new Date().toISOString()
   };

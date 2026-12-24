@@ -4,7 +4,7 @@ import { URL } from "node:url";
 import fs from "node:fs";
 import pathUtil from "node:path";
 import { fileURLToPath } from "node:url";
-import { createEvalUser, createUser, issueToken, state, userForToken } from "./store.js";
+import { createEvalUser, createUser, issueToken, state, userForToken, verifyPassword } from "./store.js";
 import { addToCart, cancelOrder, clearCart, getMenu, listOrders, placeOrder, previewOrder, searchRestaurants, setCartQuantity, trackOrder, viewCart } from "./commerce.js";
 import { handleMcpMessage, sessionId } from "./mcp.js";
 import { runGenie } from "./agent.js";
@@ -16,6 +16,10 @@ const PUBLIC_DIR = pathUtil.join(pathUtil.dirname(pathUtil.dirname(fileURLToPath
 function json(res, status, payload, headers = {}) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", ...headers });
   res.end(JSON.stringify(payload));
+}
+
+function sse(res, event, payload) {
+  res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
 }
 
 function readBody(req) {
@@ -80,7 +84,7 @@ async function route(req, res) {
     } catch (error) { return json(res, 400, { error: error.message }); }
   }
   if (path === "/api/auth/login" && method === "POST") {
-    try { const body = await readBody(req); const user = state.usersByEmail.get(String(body.email || "").toLowerCase()); if (!user || user.password !== body.password) return json(res, 401, { error: "Invalid email or password." }); return json(res, 200, { token: issueToken(user.id), user: { id: user.id, name: user.name, email: user.email, profile: user.profile } }); }
+    try { const body = await readBody(req); const user = state.usersByEmail.get(String(body.email || "").toLowerCase()); if (!user || !verifyPassword(body.password, user.passwordHash)) return json(res, 401, { error: "Invalid email or password." }); return json(res, 200, { token: issueToken(user.id), user: { id: user.id, name: user.name, email: user.email, profile: user.profile } }); }
     catch (error) { return json(res, 400, { error: error.message }); }
   }
 
@@ -110,6 +114,14 @@ async function route(req, res) {
     if (path === "/api/orders" && method === "GET") return json(res, 200, { orders: listOrders(user) });
     if (path === "/api/orders/preview" && method === "POST") { const body = await readBody(req); return json(res, 200, previewOrder(user, body)); }
     if (path === "/api/orders" && method === "POST") { const body = await readBody(req); return json(res, 201, placeOrder(user, body.confirmation_id)); }
+    if (path === "/api/chat/stream" && method === "POST") {
+      const body = await readBody(req);
+      const result = runGenie(user, String(body.message || ""), Array.isArray(body.conversation) ? body.conversation : []);
+      res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache", connection: "keep-alive" });
+      for (const row of result.trace || []) if (row.type === "tool_start") sse(res, "tool", row);
+      sse(res, "result", result);
+      return res.end();
+    }
     if (path === "/api/chat" && method === "POST") { const body = await readBody(req); return json(res, 200, runGenie(user, String(body.message || ""), Array.isArray(body.conversation) ? body.conversation : [])); }
     const trackMatch = path.match(/^\/api\/orders\/([^/]+)$/);
     if (trackMatch && method === "GET") return json(res, 200, trackOrder(user, trackMatch[1]));

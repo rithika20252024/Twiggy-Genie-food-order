@@ -6,6 +6,8 @@ Twiggy Genie is a small, self-contained food commerce demo with one commerce cor
 - a user-authenticated remote MCP server at `/mcp`;
 - JSON APIs for auth, search, menus, carts, orders, and evaluation.
 
+The web chat uses `POST /api/chat/stream` (Server-Sent Events) so tool names appear in the trace while Genie is responding. The JSON `POST /api/chat` route remains available for scripts.
+
 It is intentionally dependency-light: Node's built-in HTTP server, a seeded JSON catalogue, and Node's built-in test runner. That makes the safety and confirmation paths easy to inspect and keeps the local eval reproducible.
 
 ## Run it
@@ -58,6 +60,8 @@ curl http://localhost:8787/mcp \
 
 The exposed tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. They all call the same commerce functions used by Genie.
 
+Each tool advertises both an input schema and an output schema. `add_to_cart` also accepts the narrowly-scoped `replace_existing` flag used by Genie for an explicit cart swap; it does not bypass any diet, allergen, restaurant-open, or quantity checks.
+
 ## Safety and confirmation design
 
 Eligibility is enforced in code at search, add-to-cart, preview, and place time. A dish is rejected when its `veg_type` is incompatible with the saved diet, when it is not Jain-friendly for a Jain profile, or when its normalized allergen set intersects the user's blocked allergens. The request-level “without X” constraints are merged into the active agent profile before tool calls.
@@ -79,6 +83,24 @@ estimated model cost:  $0 (deterministic local agent)
 ```
 
 The evaluator intentionally reports the zero cost rather than inventing an LLM spend. A production deployment can replace `src/agent.js` with an LLM planner while retaining the same MCP tools and server-side guardrails.
+
+## Rubric coverage
+
+| Area | Evidence in this repo | Status |
+| --- | --- | --- |
+| Auth and data model (10) | Signup/login, hashed passwords, bearer tokens, profile PATCH, and user-scoped carts/orders/confirmations | Implemented |
+| Commerce API (15) | Seeded 120/3,000 catalogue, filters, ETA from prep plus distance, menus, closed-restaurant rejection, cart APIs, and lifecycle simulator | Implemented |
+| MCP server (20) | Authenticated `/mcp`, JSON-RPC Streamable HTTP flow, eight typed tools with input/output schemas, and one-time expiring confirmations | Implemented |
+| Agent quality (20) | Genie uses the same tools, asks for underspecified requests, supports quantity edits and less-spicy swaps, previews every order, and waits for `yes` | Implemented |
+| Guardrails (15) | Diet/allergen checks run at search, add, preview, and placement; high-value confirmation and catalogue-injection isolation are tested in code | Implemented |
+| Evals (10) | `npm run eval` runs 25 supplied intents and reports success, violations, tool calls, latency, and cost | Implemented |
+| Engineering (10) | Public repo, `ARCHITECTURE.md`, Vercel adapter, deterministic tests, and reproducible local setup | Implemented for the demo |
+
+Good-to-have coverage: G1 is implemented with SSE and a visible tool trace; G3 is implemented through the order-status simulator and tracking API. G2 preference memory and the bonus voice/Hinglish/group/weather features are not claimed.
+
+### Deployment note
+
+The included Vercel adapter is suitable for a demo deployment, but `src/store.js` intentionally uses in-memory state. A production deployment with multiple serverless instances needs a durable adapter (Postgres/Neon, Redis, or equivalent) for tokens, carts, confirmations, and orders. The commerce and MCP contracts are isolated so that adapter can replace the maps without changing the safety rules.
 
 ## Walkthrough notes
 

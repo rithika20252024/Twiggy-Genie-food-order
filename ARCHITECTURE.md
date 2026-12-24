@@ -4,7 +4,7 @@
 browser / Claude / Cursor / MCP Inspector
                  |
         Bearer-authenticated HTTP
-          /api/*       /mcp
+       /api/*  /api/chat/stream  /mcp
                  |
       src/server.js (routing + auth)
           |                 |
@@ -22,6 +22,8 @@ browser / Claude / Cursor / MCP Inspector
 `server.js` owns HTTP concerns: bearer token extraction, signup/login, the required `/api/eval/token` contract, JSON routing, and the static web shell.
 
 `mcp.js` is the protocol adapter. It owns JSON-RPC envelopes and typed tool definitions, but delegates every tool call to `commerce.js`. This prevents the web agent and external MCP clients from getting different business rules.
+
+`/api/chat/stream` wraps the same synchronous agent result in Server-Sent Events. Tool-start events are emitted before the final result event, which lets the web shell render a readable trace without creating a second business-logic path.
 
 `commerce.js` is the source of truth for search, delivery ETA, menus, carts, previews, placement, lifecycle simulation, tracking, and cancellation. It revalidates safety-sensitive state at every mutation boundary.
 

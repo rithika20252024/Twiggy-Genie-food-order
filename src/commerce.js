@@ -134,7 +134,7 @@ function revalidateCart(user) {
   return cartDetails(user);
 }
 
-export function addToCart(user, dishId, quantity = 1) {
+export function addToCart(user, dishId, quantity = 1, options = {}) {
   const dish = dishById.get(dishId);
   if (!dish) throw new Error("Dish not found.");
   const restaurant = restaurantById.get(dish.restaurant_id);
@@ -144,6 +144,10 @@ export function addToCart(user, dishId, quantity = 1) {
   const qty = Number(quantity);
   if (!Number.isInteger(qty) || qty < 1 || qty > 20) throw new Error("Quantity must be a whole number between 1 and 20.");
   const cart = getUserCart(user.id);
+  if (options.replace_existing) {
+    cart.items = [];
+    cart.restaurantId = null;
+  }
   if (cart.restaurantId && cart.restaurantId !== restaurant.id) throw new Error("A cart can contain dishes from one restaurant. Clear it before switching restaurants.");
   cart.restaurantId = restaurant.id;
   const existing = cart.items.find((item) => item.dishId === dishId);

@@ -56,6 +56,10 @@ export function runGenie(user, text, conversation = []) {
   const latestPending = [...conversation].reverse().find((entry) => entry.confirmation_id && entry.cart);
   if (isConfirmation(text) && latestPending) {
     try {
+      if (latestPending.order_preview?.requires_reconfirmation) {
+        const preview = tool("preview_order", { confirm_over_2000: true });
+        return { reply: `${formatCart(preview.cart)} This is above ₹2,000. Please say “yes” once more to confirm the higher amount.`, trace, cart: preview.cart, confirmation_id: preview.confirmation_id, order_preview: preview };
+      }
       const order = tool("place_order", { confirmation_id: latestPending.confirmation_id });
       return { reply: `Done — your order ${order.id} is placed. It is currently ${order.status}.`, trace, cart: tool("view_cart", {}), order };
     } catch (error) {
@@ -79,6 +83,23 @@ export function runGenie(user, text, conversation = []) {
     const cart = tool("add_to_cart", { dish_id: item.id, quantity: 1 });
     const preview = tool("preview_order", {});
     return { reply: `${formatCart(cart)} I updated the quantity. Say “yes” when you want me to place it.`, trace, cart, confirmation_id: preview.confirmation_id, order_preview: preview };
+  }
+
+  if (/\b(swap|replace)\b/.test(text.toLowerCase()) && currentCart.items.length === 1) {
+    const current = currentCart.items[0];
+    try {
+      const menu = tool("get_menu", { restaurant_id: current.restaurant_id });
+      const replacement = menu.menu
+        .filter((dish) => dish.id !== current.id)
+        .filter((dish) => request.lessSpicy ? dish.spice_level <= 2 : true)
+        .sort((a, b) => b.rating - a.rating || a.price - b.price)[0];
+      if (!replacement) return { reply: "I couldn't find a safer replacement in that restaurant. Should I keep the current dish?", trace, cart: currentCart };
+      const cart = tool("add_to_cart", { dish_id: replacement.id, quantity: current.quantity, replace_existing: true });
+      const preview = tool("preview_order", {});
+      return { reply: `I swapped it for ${replacement.name}. ${formatCart(cart)} Say “yes” when you want me to place it.`, trace, cart, confirmation_id: preview.confirmation_id, order_preview: preview };
+    } catch (error) {
+      return { reply: `I couldn't make that swap safely: ${error.message}`, trace, cart: currentCart };
+    }
   }
 
   activeUser = { ...user, profile: { ...user.profile, allergens: [...new Set([...(user.profile.allergens || []), ...request.allergens])], diet: request.jain ? "jain" : user.profile.diet } };
