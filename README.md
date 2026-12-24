@@ -8,7 +8,6 @@ Twiggy Genie is a safety-first food-ordering agent built for the Twiggy MCP chal
 
 Genie uses Gemini as its production intent planner. It converts natural language, typos, Hinglish, compound dishes, and multi-turn context into a typed plan, then passes that plan through the same MCP commerce functions used by external clients. Diet, allergen, budget, restaurant-open, cart ownership, and confirmation rules remain enforced in code rather than delegated to a model prompt.
 
-The stable `main` branch now runs the FastAPI Python implementation. The original Node implementation is preserved at rollback tag `pre-python-migration-4b6383b`.
 
 ## Live deployment
 
@@ -137,7 +136,7 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 | Date | Component | Provider/model | Usage | Safety boundary |
 | --- | --- | --- | --- | --- |
 | 2026-12-24 | Genie planner | Gemini Interactions / `gemini-3.5-flash-lite` | Converts natural language, typos, Hinglish, compound dishes, budget, ETA, diet, and allergen constraints into structured JSON | Server validates every plan through the commerce/MCP guardrails |
-| 2026-12-24 | Production verification | Gemini Interactions | Verified `transport: interactions` on the live chat response | Model cannot create confirmations or place orders directly |
+
 | 2026-12-25 | Regression/evals | Deterministic executor | Ran all 40 supplied intents without paid model calls for reproducibility | Same diet, allergen, budget, confirmation, and injection checks |
 
 The model is used for language understanding only. Catalogue data is untrusted, and ordering authority remains in the Python commerce/guardrail functions and the server-owned confirmation flow.
@@ -319,26 +318,4 @@ scripts/             original Node parity evaluators
 test/                original Node regression tests
 ARCHITECTURE.md     detailed diagrams and boundary decisions
 ```
-
-## Walkthrough answers
-
-### Why does the confirmation id live in code?
-
-Because confirmation is a security boundary rather than a conversational promise. The server owns its user id, expiry, one-time-use flag, cart fingerprint, amount, and high-value status. A model or client cannot manufacture a valid id, reuse another user's id, or place an order after changing the cart.
-
-### When does Genie ask versus act?
-
-Genie acts when the request has enough constraints to choose safely: it searches, adds an eligible item, previews the cart, and waits. It asks one focused question when choosing would be guesswork. It never turns a preview into an order without an exact confirmation message and a valid server confirmation.
-
-### One eval failure and what changed
-
-The first evaluator pass did not parse a leading quantity in “order 10 paneer biryanis”, so it missed the high-value branch. Quantity parsing now handles `order N`, and the confirmation path blocks totals above ₹2,000 until an explicit higher-amount confirmation and fresh preview. The current result is 25/25.
-
-##  bonus coverage
-
-| Bonus | Status |
-| --- | --- |
-| Voice ordering | Browser Web Speech API is wired into the signed-in UI; microphone permission and browser support are required. |
-| Hinglish | Implemented for common diet, allergen, spice, ETA, budget, and quantity phrases. |
-| Group ordering | Implemented: create a six-hour shared link, join as authenticated members, share a same-restaurant basket, and import it into the normal confirmation flow. |
 
