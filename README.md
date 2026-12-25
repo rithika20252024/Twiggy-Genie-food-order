@@ -11,9 +11,9 @@ Genie uses Gemini as its production intent planner. It converts natural language
 
 ## Live deployment
 
-- Web app: <https://overview-in-2026-india-s-food.vercel.app/>
-- MCP endpoint: <https://overview-in-2026-india-s-food.vercel.app/mcp>
-- Health check: <https://overview-in-2026-india-s-food.vercel.app/health> (`service: twiggy-genie-python`)
+- Web app: <https://twiggy-genie-food-ordering-inky.vercel.app/>
+- MCP endpoint: <https://twiggy-genie-food-ordering-inky.vercel.app/mcp>
+- Health check: <https://twiggy-genie-food-ordering-inky.vercel.app/health> (`service: twiggy-genie-python`)
 - Public repository: <https://github.com/rithika20252024/Twiggy-Genie-food-order>
 
 The deployment is backed by Neon Postgres. Vercel's serverless instances use Neon for users, tokens, carts, confirmations, orders, and audit events, so a new instance does not lose user state.
@@ -186,7 +186,7 @@ Search supports city, cuisine, text query, explicit `veg` boolean, maximum price
 The MCP URL is:
 
 ```text
-https://overview-in-2026-india-s-food.vercel.app/mcp
+https://twiggy-genie-food-ordering-inky.vercel.app/mcp
 ```
 
 Every request requires a user bearer token. The endpoint accepts JSON-RPC over POST and supports `initialize`, `tools/list`, `tools/call`, `ping`, and `notifications/initialized`. It returns `405 Method Not Allowed` for GET because this implementation has no unsolicited MCP notification stream; the web chat and order tracking use their own SSE endpoints. Browser Origins are checked for MCP requests.
@@ -208,7 +208,7 @@ The app also exposes `clear_cart` for explicit conversational cart switching. Al
 
 ```bash
 TOKEN="paste-token-here"
-curl -sS https://overview-in-2026-india-s-food.vercel.app/mcp \
+curl -sS https://twiggy-genie-food-ordering-inky.vercel.app/mcp \
   -H "authorization: Bearer $TOKEN" \
   -H 'content-type: application/json' \
   --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
