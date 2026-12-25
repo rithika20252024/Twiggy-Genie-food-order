@@ -92,3 +92,13 @@ def test_menu_request_lists_safe_choices_before_adding():
     assert chosen["cart"]["items"][0]["quantity"] == 1
     assert chosen["cart"]["items"][0]["restaurant_name"] == restaurant["name"]
 
+
+def test_quantity_edits_and_compound_dishes_stay_understood():
+    user, _ = create_eval_user({"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500})
+    first = run_genie(user, "a light meal under ₹250 in 30 minutes", [])
+    chosen = run_genie(user, "1", [{"message": "a light meal under ₹250 in 30 minutes", **first}])
+    updated = run_genie(user, "yes i want 3", [{"message": "1", **chosen}])
+    assert updated["cart"]["items"][0]["quantity"] == 3
+    assert "preview_order" in [row["name"] for row in updated["trace"] if row["type"] == "tool_start"]
+    assert __import__("app").parse_request("i want paneer briyani", user)["query"] == "paneer biryani"
+

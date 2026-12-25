@@ -390,13 +390,14 @@ def parse_request(text: str, user: dict[str, Any], context: str = "") -> dict[st
     restaurant_query = re.search(r"(?:switch|change|move)\s+to\s+(.+?)(?:\?|$)", lower) or re.search(r"(?:usual|repeat|same as last)\s+(?:from|at)\s+(.+?)(?:\?|$)", lower)
     restaurant_query = restaurant_query.group(1).strip() if restaurant_query else None
     diet = "nonveg" if re.search(r"\b(non[- ]?veg|nonvegetarian|chicken|mutton|fish|prawn|seafood)\b", lower) else "eggetarian" if re.search(r"\b(eggetarian|eggitarian)\b", lower) else "jain" if "jain" in lower else "veg" if re.search(r"\b(vegetarian|veg)\b", lower) else None
-    model_query = next((phrase for phrase in ("paneer fried rice", "chicken fried rice", "egg fried rice", "schezwan fried rice", "fried rice", "paneer", "chicken", "prawn", "dosa", "pizza", "curry", "dessert") if phrase in lower), None)
+    catalog_query = grounded_query(text, text)
+    model_query = next((phrase for phrase in ("paneer biryani", "chicken biryani", "mutton biryani", "veg biryani", "paneer fried rice", "chicken fried rice", "egg fried rice", "schezwan fried rice", "chole bhature", "fried rice", "paneer", "chicken", "prawn", "dosa", "pizza", "curry", "dessert") if phrase in lower), None)
     if not model_query and re.search(r"\b(biryani|biriyani|briyani)\b", lower): model_query = "biryani"
     if not model_query: model_query = next((phrase for phrase in ("paneer fried rice", "chicken fried rice", "egg fried rice", "fried rice", "paneer", "chicken", "dosa", "biryani") if phrase in context_lower), None)
     return {"budget": float(budget.group(1) or budget.group(2)) if budget else user["profile"]["budget"], "budgetExplicit": bool(budget), "eta": float(eta.group(1) or eta.group(2)) if eta else None,
-            "quantity": int(qty.group(1) or qty.group(2)) if qty else 1, "spicy": bool(re.search(r"spicy|hot|fiery|teekha|teekhi|mirchi|tez", lower)),
+            "quantity": requested_quantity(text) or (int(qty.group(1) or qty.group(2)) if qty else 1), "spicy": bool(re.search(r"spicy|hot|fiery|teekha|teekhi|mirchi|tez", lower)),
             "lessSpicy": bool(re.search(r"less spicy|mild|not spicy|kam teekha|kam mirchi|halka", lower)), "light": bool(re.search(r"light meal|healthy meal|something light|low calorie|halka khana", lower)),
-            "diet": diet, "usual": bool(re.search(r"\b(usual|repeat|same as last|last order|phir se)\b", lower)), "query": model_query or ("biryani" if re.search(r"\b(biryani|biriyani|briyani)\b", lower) else None),
+            "diet": diet, "usual": bool(re.search(r"\b(usual|repeat|same as last|last order|phir se)\b", lower)), "query": catalog_query or model_query or ("biryani" if re.search(r"\b(biryani|biriyani|briyani)\b", lower) else None),
             "cuisine": next((x for x in ("chinese", "south indian", "north indian", "street food", "healthy", "desserts") if x in lower or x in context_lower), None), "restaurantQuery": restaurant_query,
             "alternatives": bool(re.search(r"\b(other options?|different options?|something else|another option|different restaurant|no other option)\b", lower)), "allergens": list(dict.fromkeys(allergens)),
             "ambiguous": bool(re.fullmatch(r"\s*(something nice|anything|whatever|surprise me|something good)\s*[.!?]*", text, re.I))}
@@ -424,12 +425,24 @@ def format_options(options: list[dict[str, Any]], heading: str = "I found these 
 
 def choose_option(text: str, options: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     if not options: return None
-    match = re.search(r"\b(?:option|choice|number|no\.?|#)?\s*(\d{1,2})\b", text.lower())
+    match = re.search(r"\b(?:option|choice|number|no\.?|#)?\s*(\d{1,2})(?:st|nd|rd|th)?\b", text.lower())
     if match:
         index = int(match.group(1)) - 1
         if 0 <= index < len(options): return options[index]
     lowered = text.lower().strip()
     return next((item for item in options if item["dish"].lower() in lowered or item["restaurant"].lower() in lowered), None)
+
+
+NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+
+
+def requested_quantity(text: str) -> int | None:
+    lowered = text.lower()
+    match = re.search(r"\b(?:want|make|add|order|quantity|qty|for|x)\s*(?:it\s*)?(\d{1,2})\b|\b(\d{1,2})\s*(?:in\s+quantity|items?|servings?|pieces?)\b", lowered)
+    if match: return max(1, min(20, int(match.group(1) or match.group(2))))
+    for word, number in NUMBER_WORDS.items():
+        if re.search(rf"\b(?:want|make|add|order|quantity|qty|for)\s+{word}\b|\b{word}\s+(?:in\s+quantity|items?|servings?|pieces?)\b", lowered): return number
+    return None
 
 
 def latest_order_for(user: dict[str, Any]) -> dict[str, Any] | None:
@@ -459,7 +472,16 @@ def run_genie(user: dict[str, Any], text: str, conversation: list[dict[str, Any]
     if re.fullmatch(r"\s*(keep it|keep my cart)[!. ]*", text, re.I) and re.search(r"cart is from another restaurant|already have .* in your cart", last_reply, re.I): return {"reply": "I kept your current cart unchanged. Tell me when you want to preview or edit it.", "trace": trace, "cart": tool("view_cart")}
     previous_options = latest.get("options") if isinstance(latest.get("options"), list) else []
     selected_option = choose_option(text, previous_options)
+    quantity_request = requested_quantity(text)
     if previous_options and is_confirmation(text) and not selected_option: return {"reply": "Please choose one of the listed options first. I will show a cart preview after you select it, and I still need a separate “yes” before placing an order.", "trace": trace, "cart": tool("view_cart"), "options": previous_options}
+    if latest_pending and quantity_request is not None and not selected_option:
+        current = tool("view_cart")
+        if current["items"]:
+            item = current["items"][0]; current_quantity = int(item["quantity"])
+            if quantity_request > current_quantity: tool("add_to_cart", {"dish_id": item["id"], "quantity": quantity_request - current_quantity})
+            elif quantity_request < current_quantity: set_cart_quantity(user, item["id"], quantity_request)
+            updated = tool("view_cart"); preview = tool("preview_order")
+            return {"reply": f"Updated your cart to {quantity_request} × {item['name']}. {format_cart(updated)} Say “yes” when you want me to place it.", "trace": trace, "cart": updated, "confirmation_id": preview["confirmation_id"], "order_preview": preview}
     if re.search(r"\b(don['’]?t|do not|never)\s+cancel\b", lower): return {"reply": "Understood. I will leave your order unchanged.", "trace": trace, "cart": tool("view_cart")}
     if re.search(r"\b(show|view|see|get|check|what(?:'s| is))\b.*\b(bill|invoice|total)\b|\b(?:my\s+)?(?:bill|invoice)\b", lower):
         current = tool("view_cart")
@@ -541,7 +563,7 @@ def run_genie(user: dict[str, Any], text: str, conversation: list[dict[str, Any]
         return {"reply": format_options(options, heading), "trace": trace, "cart": current, "options": options}
     dish, restaurant = choice
     if current["items"] and current["items"][0]["restaurant_id"] != dish["restaurant_id"]: return {"reply": f"Your cart is from another restaurant. Should I keep it, or clear it and switch to {restaurant['name']}?", "trace": trace, "cart": current}
-    quantity = 1 if selected_option else int(request.get("quantity", 1))
+    quantity = quantity_request or (1 if selected_option else int(request.get("quantity", 1)))
     try: cart = tool("add_to_cart", {"dish_id": dish["id"], "quantity": quantity})
     except Exception as exc: return {"reply": f"I found a match but could not add it safely: {exc}", "trace": trace, "cart": current}
     preview = tool("preview_order")
