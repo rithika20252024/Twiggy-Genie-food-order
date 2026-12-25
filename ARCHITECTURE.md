@@ -23,7 +23,7 @@ This document explains the production topology, trust boundaries, data model, or
 ```mermaid
 flowchart TB
     User[User]
-    Web[Orange Genie web app]
+    Web[ Genie web app]
     MCPClient[Claude / Cursor / MCP Inspector]
     Evaluator[Challenge evaluator]
     Deploy[Vercel deployment]
